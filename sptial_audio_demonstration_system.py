@@ -23,7 +23,7 @@ print(az_ring.shape)
 positions = data["source_position"][:, idx]   # (3, 400)
 hrir_left = get_hrir(data, position_index = idx, ear=0)  # 256 samples
 hrir_right = get_hrir(data, position_index = idx, ear=1)
-
+print(hrir_left.shape)
 input_path = find_input_song()
 mono_samples, sample_rate_hz = load_as_mono(input_path)
 
@@ -34,8 +34,8 @@ mono_samples, sample_rate_hz = load_as_mono(input_path)
 # y_R = np.convolve(mono_samples, hrir_right[angle_idx,:], mode='full')
 
 
-azimuth_full_right = 0.0
-azimuth_full_left = 180.0
+azimuth_full_right = 90
+azimuth_full_left = 270
 
 left_channel180 , right_channel180 = create_two_chanales(mono_samples,az_ring,azimuth_full_left)
 left_channel0 , right_channel0 = create_two_chanales(mono_samples,az_ring,azimuth_full_right)
