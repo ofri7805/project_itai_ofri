@@ -1,7 +1,7 @@
 """Load a song from input/, convert to mono, pan to stereo, save to output/."""
 
 from pathlib import Path
-
+import scipy.signal as signal
 import numpy as np
 import soundfile as sf
 
@@ -40,6 +40,11 @@ def _audio_files_in(folder: Path) -> list[Path]:
         and path.parent.resolve() != OUTPUT_DIR.resolve()
     )
 
+def resmple(audio_samples, current_sr, target_sr=44100):
+    print(f"Original sampling rate is {current_sr} Hz. Resampling to 44100Hz...")
+    num_new_samples = int(len(audio_samples) * (target_sr / current_sr))
+    resampled_audio = signal.resample(audio_samples, num_new_samples)
+    return resampled_audio, target_sr
 
 def find_input_song() -> Path:
     """Return the first audio file in input/ or, if empty, in the project folder."""
@@ -61,6 +66,8 @@ def load_as_mono(audio_path: Path) -> tuple[np.ndarray, int]:
         mono_samples = audio[:, 0]
     else:
         mono_samples = audio.mean(axis=1)
+    if (sample_rate_hz != 44100):
+        mono_samples, sample_rate_hz = resmple(mono_samples,sample_rate_hz,44100)
     return mono_samples, int(sample_rate_hz)
 
 
@@ -92,21 +99,21 @@ def process_song(
     return output_path
 
 
-def main() -> None:
-    INPUT_DIR.mkdir(exist_ok=True)
-    OUTPUT_DIR.mkdir(exist_ok=True)
+# def main() -> None:
+    # INPUT_DIR.mkdir(exist_ok=True)
+    # OUTPUT_DIR.mkdir(exist_ok=True)
 
-    input_path = find_input_song()
-    azimuth_full_right = 0.0
-    azimuth_full_left = 180.0
+    # input_path = find_input_song()
+    # azimuth_full_right = 0.0
+    # azimuth_full_left = 180.0
 
-    out_right = process_song(input_path, OUTPUT_DIR, azimuth_full_right)
-    out_left = process_song(input_path, OUTPUT_DIR, azimuth_full_left)
+    # out_right = process_song(input_path, OUTPUT_DIR, azimuth_full_right)
+    # out_left = process_song(input_path, OUTPUT_DIR, azimuth_full_left)
 
-    print(f"Input:  {input_path}")
-    print(f"Output: {out_right}")
-    print(f"Output: {out_left}")
+    # print(f"Input:  {input_path}")
+    # print(f"Output: {out_right}")
+    # print(f"Output: {out_left}")
 
 
-if __name__ == "__main__":
-    main()
+# if __name__ == "__main__":
+#     main()
