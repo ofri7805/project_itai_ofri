@@ -14,7 +14,10 @@ def save_stereo(
     output_path: Path,
 ) -> None:
     """Write interleaved stereo WAV."""
-    stereo = np.column_stack([left_channel, right_channel]).astype(np.float32)
+    stereo = np.column_stack([left_channel, right_channel])
+    max_val = np.max(np.abs(stereo))
+    if max_val > 0:
+        stereo = stereo / max_val
     output_path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(output_path, stereo, sample_rate_hz)
     
