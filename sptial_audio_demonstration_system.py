@@ -45,6 +45,26 @@ def create_triangels_grid(az,el):
     
     # מחשבים ושומרים את המטריצה ההופכית
         inverse_matrices[i] = np.linalg.inv(D)
+        return inverse_matrices
+
+def find_triangle_and_weights(p_vector, inverse_matrices):
+    # מכפילים את כל המטריצות ההופכיות בוקטור p במכה אחת
+    # התוצאה היא מערך בגודל (מספר_משולשים, 3) המכיל את המשקלים
+    all_weights = np.einsum('nij,j->ni', inverse_matrices, p_vector)
+    
+    # מחפשים את האינדקס של המשולש שבו כל 3 המשקלים חיוביים 
+    # (משתמשים במספר קטן מאוד במקום אפס מוחלט כדי להתגבר על שגיאות עיגול)
+    tolerance = -1e-5
+    inside_triangle = np.all(all_weights >= tolerance, axis=1)
+    
+    # שולפים את האינדקס של המשולש המנצח
+    winning_index = np.where(inside_triangle)[0][0]
+    winning_weights = all_weights[winning_index]
+    
+    # מנרמלים את המשקלים כדי שהסכום שלהם יהיה בדיוק 1 (שומר על ווליום קבוע)
+    normalized_weights = winning_weights / np.sum(winning_weights)
+    
+    return winning_index, normalized_weights
 
 
 
