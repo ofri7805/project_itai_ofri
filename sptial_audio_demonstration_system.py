@@ -4,36 +4,38 @@ import matplotlib.pyplot as plt
 from read_sofa import load_sofa, get_hrir
 from import_export_audio import  find_input_song ,load_as_mono
 from export_audio import process_song
-def create_two_channels(mono_samples, target_az, target_el, inverse_matrices, triangles, hrir_left, hrir_right, L=512):
-    # 1. Convert target angles to a cartesian vector
-    az_rad = np.radians(target_az)
-    el_rad = np.radians(target_el)
-    p_vector = np.array([
-        np.cos(el_rad) * np.cos(az_rad),
-        np.cos(el_rad) * np.sin(az_rad),
-        np.sin(el_rad)
-    ])
+def circular_trajectory(t, speed_hz=0.2):
+    """
+    מקור השמע מסתובב סביב המאזין במעגל אופקי מושלם.
+    speed_hz: כמה סיבובים מלאים המקור עושה בשנייה (0.2 = סיבוב כל 5 שניות).
+    """
+    # חישוב הזווית: מתחיל מ-0, עולה בהדרגה, ומתאפס כל 360 מעלות
+    az = (t * speed_hz * 360) % 360.0
     
-    # 2. Find the containing triangle and corresponding barycentric weights using your existing function
-    winning_index, weights = find_triangle_and_weights(p_vector, inverse_matrices)
-    tri_indices = triangles[winning_index]
+    # הגובה נשאר קבוע על קו האוזניים (0 מעלות)
+    el = 180 
+    return az, el
+
+def vertical_bounce_trajectory(t, speed_hz=0.2, fixed_az=0.0):
+    """
+    מקור השמע עולה מלמטה למעלה, ואז יורד חזרה בצורה חלקה (גל סינוס).
+    speed_hz: תדירות המחזור השלם של עלייה וירידה.
+    """
+    # משתמשים בסינוס שמוזז בפאזה (פאי חלקי 2) כדי להתחיל בדיוק ב-90- (למטה) ב-t=0
+    el = 90.0 * np.sin(2 * np.pi * speed_hz * t - (np.pi / 2))
     
-    # 3. Linearly interpolate the HRIR filters based on the weights
-    h_L = (weights[0] * hrir_left[:, tri_indices[0]] +
-           weights[1] * hrir_left[:, tri_indices[1]] +
-           weights[2] * hrir_left[:, tri_indices[2]])
-           
-    h_R = (weights[0] * hrir_right[:, tri_indices[0]] +
-           weights[1] * hrir_right[:, tri_indices[1]] +
-           weights[2] * hrir_right[:, tri_indices[2]])
+    az = fixed_az
+    return az, el
+
+def create_two_channels(mono_samples, sample_rate, inverse_matrices, triangles, hrir_left, hrir_right,trajectory_func, L=512):
+   # 1. Convert target angles to a cartesian vector
     
     
-    M = len(h_L)  # Filter length (e.g., 256 taps)
+    
+    M = len(hrir_left[:, 0])  # Filter length (e.g., 256 taps)
     N = 1024      # FFT size (Next power of 2 greater than L + M - 1)
     
-    # Pre-compute FFT for both filters once before entering the loop
-    H_L = np.fft.fft(h_L, n=N)
-    H_R = np.fft.fft(h_R, n=N)
+
     
     # Initialize separate OLA tail buffers for left and right channels
     tail_L = np.zeros(M - 1)
@@ -44,17 +46,46 @@ def create_two_channels(mono_samples, target_az, target_el, inverse_matrices, tr
     output_chunks_R = []
     
     # Real-time segmentation loop (processing block by block)
-    for i in range(0, len(mono_samples), L):
+    for block_idx, i in enumerate(range(0, len(mono_samples), L)):
+        current_time_sec = block_idx * (L / sample_rate)
+        
+        # קריאה לפונקציית המסלול שהעברנו מבחוץ
+        current_az, current_el = trajectory_func(current_time_sec)
+        
+        # המרת הזוויות לוקטור וחישוב אינטרפולציה
+        az_rad = np.radians(current_az)
+        el_rad = np.radians(current_el)
+        p_vector = np.array([
+        np.cos(el_rad) * np.cos(az_rad),
+        np.cos(el_rad) * np.sin(az_rad),
+        np.sin(el_rad)
+        ])
+    
+        # 2. Find the containing triangle and corresponding barycentric weights using your existing function
+        winning_index, weights = find_triangle_and_weights(p_vector, inverse_matrices)
+        tri_indices = triangles[winning_index]
+    
+        # 3. Linearly interpolate the HRIR filters based on the weights
+        h_L = (weights[0] * hrir_left[:, tri_indices[0]]  +
+               weights[1] * hrir_left[:, tri_indices[1]] +
+               weights[2] * hrir_left[:, tri_indices[2]])
+           
+        h_R = (weights[0] * hrir_right[:, tri_indices[0]] +
+               weights[1] * hrir_right[:, tri_indices[1]] +
+               weights[2] * hrir_right[:, tri_indices[2]])
+        
         block = mono_samples[i:i + L]
         
         # Handle the very last block if it is shorter than block size L
         if len(block) < L:
             block = np.pad(block, (0, L - len(block)))
-            
+        # Pre-compute FFT for both filters once before entering the loop
+        H_L = np.fft.rfft(h_L, n=N)
+        H_R = np.fft.rfft(h_R, n=N)
         # Fast Convolution: execution of standard FFT on the padded input block
-        X = np.fft.fft(block, n=N)
-        y_L = np.fft.ifft(X * H_L).real
-        y_R = np.fft.ifft(X * H_R).real
+        X = np.fft.rfft(block, n=N)
+        y_L = np.fft.irfft(X * H_L).real
+        y_R = np.fft.irfft(X * H_R).real
         
         # Overlap-Add (OLA) execution for the Left channel
         y_L[0:M - 1] += tail_L
@@ -150,7 +181,8 @@ hrir_left = get_hrir(data, position_index=all_indices, ear=0)
 hrir_right = get_hrir(data, position_index=all_indices, ear=1)
 
 print("Full HRIR left shape:", hrir_left.shape)  # אמור להציג (256, 1585) ולא (256, 400)
-input_path = find_input_song()
+N = 1 # number of song in input dir 
+input_path = find_input_song(N)
 mono_samples, sample_rate_hz = load_as_mono(input_path)
 
 # target_az = 180.0  # למשל 90 מעלות (כדי לדמות סאונד שמגיע מצד שמאל)
@@ -160,8 +192,13 @@ mono_samples, sample_rate_hz = load_as_mono(input_path)
 # y_R = np.convolve(mono_samples, hrir_right[angle_idx,:], mode='full')
 
 
-azimuth_full_right = 90
-azimuth_full_left = 270
+left_channel , right_channel = create_two_channels(
+    mono_samples,sample_rate_hz,inverse_matrices, triangles, hrir_left, hrir_right,
+ trajectory_func = vertical_bounce_trajectory
+ )
+
+out = process_song(left_channel, right_channel, sample_rate_hz, "vertical_bounce", input_path)
+
 
 # left_channel180 , right_channel180 = create_two_chanales(mono_samples,az_ring,azimuth_full_left)
 # left_channel0 , right_channel0 = create_two_chanales(mono_samples,az_ring,azimuth_full_right)

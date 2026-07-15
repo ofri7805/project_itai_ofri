@@ -46,13 +46,13 @@ def resmple(audio_samples, current_sr, target_sr=44100):
     resampled_audio = signal.resample(audio_samples, num_new_samples)
     return resampled_audio, target_sr
 
-def find_input_song() -> Path:
-    """Return the first audio file in input/ or, if empty, in the project folder."""
+def find_input_song(n) -> Path:
+    """Return the num audio file in input/ or, if empty, in the project folder."""
     search_dirs = [INPUT_DIR, SCRIPT_DIR]
     for folder in search_dirs:
         audio_files = _audio_files_in(folder)
         if audio_files:
-            return audio_files[0]
+            return audio_files[n]
     raise FileNotFoundError(
         f"No audio file in {INPUT_DIR} or {SCRIPT_DIR}. "
         f"Supported: {', '.join(sorted(AUDIO_EXTENSIONS))}"
