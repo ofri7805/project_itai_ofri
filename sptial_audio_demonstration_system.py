@@ -26,6 +26,19 @@ def vertical_bounce_trajectory(t, speed_hz=0.2, fixed_az=0.0):
     
     az = fixed_az
     return az, el
+def spiral_trajectory(t, az_speed_hz=0.2, el_speed_hz=0.5):
+    """
+    מקור השמע מסתובב סביב המאזין במעגל אופקי, ובמקביל עולה ויורד בצורת גל.
+    az_speed_hz: מהירות הסיבוב האופקי (כמה סיבובים מלאים בשנייה).
+    el_speed_hz: מהירות העלייה והירידה האנכית (כמה מחזורי עלייה-ירידה בשנייה).
+    """
+    # סיבוב סביב המשתמש: מתחיל מ-0, עולה, ומתאפס ב-360
+    az = (t * az_speed_hz * 360) % 360.0
+    
+    # עלייה וירידה: תנועת סינוס בין 90 למינוס 90
+    el = 90.0 * np.sin(2 * np.pi * el_speed_hz * t - (np.pi / 2))
+    
+    return az, el
 
 def create_two_channels(mono_samples, sample_rate, inverse_matrices, triangles, hrir_left, hrir_right,trajectory_func, L=512):
    # 1. Convert target angles to a cartesian vector
@@ -194,10 +207,10 @@ mono_samples, sample_rate_hz = load_as_mono(input_path)
 
 left_channel , right_channel = create_two_channels(
     mono_samples,sample_rate_hz,inverse_matrices, triangles, hrir_left, hrir_right,
- trajectory_func = vertical_bounce_trajectory
+ trajectory_func = spiral_trajectory
  )
 
-out = process_song(left_channel, right_channel, sample_rate_hz, "vertical_bounce", input_path)
+out = process_song(left_channel, right_channel, sample_rate_hz, "spiral_trajectory", input_path)
 
 
 # left_channel180 , right_channel180 = create_two_chanales(mono_samples,az_ring,azimuth_full_left)
