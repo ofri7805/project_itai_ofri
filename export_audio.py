@@ -26,14 +26,13 @@ def process_song(
     left_channel: np.ndarray,
     right_channel: np.ndarray,
     sample_rate_hz: int,
-    azimuth_deg: float,
+    label_str: str,
     input_path: Path,
     output_dir: Path = OUTPUT_DIR
 ) -> Path:
     """Mono mix, pan, and save one stereo output file."""
 
-    azimuth_label = int(azimuth_deg)
-    output_name = f"{input_path.stem}_pan_{azimuth_label}deg.wav"
+    output_name = f"{input_path.stem}_pan_{label_str}.wav"
     output_path = output_dir / output_name
     save_stereo(left_channel, right_channel, sample_rate_hz, output_path)
     return output_path
