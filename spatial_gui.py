@@ -31,7 +31,8 @@ from audio_process import AudioProcess, RenderJob
 from dsp_engine import direction_vector
 from import_export_audio import AUDIO_EXTENSIONS, INPUT_DIR, OUTPUT_DIR
 from read_sofa import DEFAULT_SOFA
-from trajectory import PRESETS, Trajectory, angles_of, make_preset
+from localization_game import DIFFICULTIES, MAX_POINTS, ROUNDS, LocalizationGame, ScoreBook
+from trajectory import PRESETS, Trajectory, angles_of, make_preset, slerp
 
 BLOCK_SIZE = 512
 UI_REFRESH_MS = 30
@@ -61,6 +62,13 @@ def list_output_devices():
     preferred = "Windows WASAPI" if "Windows WASAPI" in apis else None
     return [(i, d["name"]) for i, d in devices
             if preferred is None or apis[d["hostapi"]] == preferred]
+
+
+def hint_label(text):
+    label = QLabel(text)
+    label.setWordWrap(True)
+    label.setStyleSheet(f"color: {MUTED.name()};")
+    return label
 
 
 def with_alpha(color, alpha):
@@ -119,6 +127,7 @@ class SphereView(QWidget):
         self.path_points = None
         self.path_name = None
         self.following = False
+        self.game = None  # {"title", "truth" (unit vector or None), "result"} while a game is on
 
         self._drag_mode = None
         self._last_pos = None
@@ -365,6 +374,10 @@ class SphereView(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         c, _, _, _ = self._basis()
+        if self.game is not None:
+            self._paint_game(p, c, back, front)
+            p.end()
+            return
 
         # Far side of the sphere, then things behind the head, the head, and the near side
         p.drawPixmap(0, 0, back)
@@ -531,6 +544,59 @@ class SphereView(QWidget):
         p.drawEllipse(src, 10, 10)
         p.setBrush(Qt.BrushStyle.NoBrush)
 
+    def _paint_game(self, p, c, back, front):
+        """Game mode: only the player's guess, plus the real direction once it is revealed."""
+        guess, truth = self.current, self.game["truth"]
+        arc = None if truth is None else np.array([slerp(guess, truth, f) for f in np.linspace(0, 1, 60)])
+        markers = [(guess, TARGET, "You")] + ([] if truth is None else [(truth, TRIANGLE, "Sound")])
+        p.drawPixmap(0, 0, back)
+        if arc is not None:
+            self._draw_curve(p, c, arc, TRIANGLE, behind=True)
+        for vec, color, label in markers:
+            if vec @ c < 0:
+                self._draw_marker(p, vec, color, label, behind=True)
+        self._draw_head(p, c)
+        p.drawPixmap(0, 0, front)
+        if arc is not None:
+            self._draw_curve(p, c, arc, TRIANGLE, behind=False)
+        for vec, color, label in markers:
+            if vec @ c >= 0:
+                self._draw_marker(p, vec, color, label, behind=False)
+        self._draw_overlay(p)
+
+    def _draw_marker(self, p, vec, color, label, behind):
+        X, Y, _ = self._project(vec[None])
+        pt = QPointF(X[0], Y[0])
+        alpha = 0.45 if behind else 1.0
+        p.setPen(QPen(with_alpha(QColor("white"), 0.8 * alpha), 1.5))
+        p.setBrush(with_alpha(color, alpha))
+        p.drawEllipse(pt, 9, 9)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(with_alpha(color, alpha))
+        p.setFont(QFont(self.font().family(), 9, QFont.Weight.Bold))
+        p.drawText(QRectF(pt.x() + 13, pt.y() - 9, 70, 18),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, label)
+
+    def _draw_curve(self, p, c, P, color, behind, width=2.2):
+        """Polyline on the sphere, only the segments behind (or in front of) the head."""
+        X, Y, _ = self._project(P)
+        seg_behind = (P[1:] + P[:-1]) @ c < 0
+        pen = QPen(with_alpha(color, 0.4 if behind else 0.95), 1.5 if behind else width)
+        if behind:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        run = QPolygonF()
+        for i in range(1, len(X)):
+            if seg_behind[i - 1] == behind:
+                if not len(run):
+                    run.append(QPointF(X[i - 1], Y[i - 1]))
+                run.append(QPointF(X[i], Y[i]))
+            elif len(run):
+                p.drawPolyline(run)
+                run = QPolygonF()
+        if len(run):
+            p.drawPolyline(run)
+
     def _draw_path(self, p, c, behind):
         """Draw the part of the motion path that is behind (or in front of) the head."""
         P = self.path_points
@@ -562,13 +628,18 @@ class SphereView(QWidget):
     def _draw_overlay(self, p):
         az, el = self.current_angles
         taz, tel = self.target_angles
-        lines = [f"Source   az {az:6.1f}°   el {el:+6.1f}°"]
-        if abs((taz - az + 180) % 360 - 180) > 0.05 or abs(tel - el) > 0.05:
-            lines.append(f"Target   az {taz:6.1f}°   el {tel:+6.1f}°")
-        if self.tri_weights is not None:
-            lines.append("HRIR weights  " + " / ".join(f"{w:.2f}" for w in self.tri_weights))
-        if self.following and self.path_name:
-            lines.append(f"Following    {self.path_name}")
+        if self.game is not None:
+            lines = [self.game["title"], f"Your guess  az {az:6.1f}°   el {el:+6.1f}°"]
+            if self.game["result"]:
+                lines.append(self.game["result"])
+        else:
+            lines = [f"Source   az {az:6.1f}°   el {el:+6.1f}°"]
+            if abs((taz - az + 180) % 360 - 180) > 0.05 or abs(tel - el) > 0.05:
+                lines.append(f"Target   az {taz:6.1f}°   el {tel:+6.1f}°")
+            if self.tri_weights is not None:
+                lines.append("HRIR weights  " + " / ".join(f"{w:.2f}" for w in self.tri_weights))
+            if self.following and self.path_name:
+                lines.append(f"Following    {self.path_name}")
         p.setFont(QFont("Consolas", 10))
         width = max(300, max(p.fontMetrics().horizontalAdvance(line) for line in lines) + 24)
         box = QRectF(12, 12, width, 20 * len(lines) + 12)
@@ -599,6 +670,8 @@ class _PlaneView(QWidget):
         self.setMinimumSize(240, 220)
         self.target = (0.0, 0.0)
         self.current = (0.0, 0.0)
+        self.answer = None        # (az, el) of the real sound, shown after a game guess
+        self.guess_mode = False   # game: the marker is the player's guess
         self._dragging = False
 
     def set_state(self, target, current):
@@ -715,12 +788,18 @@ class TopView(_PlaneView):
             p.setPen(QPen(with_alpha(PATH, 0.9), 2))
             p.drawPolyline(QPolygonF([self._to_screen(a, e) for a, e in zip(*self.path_angles)]))
 
+        color = TARGET if self.guess_mode else SOURCE
         src = self._to_screen(*self.current)
-        p.setPen(QPen(with_alpha(SOURCE, 0.6), 2))
+        p.setPen(QPen(with_alpha(color, 0.6), 2))
         p.drawLine(QPointF(cx, cy), src)
         if self.target != self.current:
             self._source_dot(p, self._to_screen(*self.target), TARGET, ring=True)
-        self._source_dot(p, src, SOURCE)
+        if self.answer is not None:
+            answer = self._to_screen(*self.answer)
+            p.setPen(QPen(with_alpha(TRIANGLE, 0.8), 1.5, Qt.PenStyle.DashLine))
+            p.drawLine(src, answer)
+            self._source_dot(p, answer, TRIANGLE)
+        self._source_dot(p, src, color)
         p.end()
 
 
@@ -786,12 +865,15 @@ class ElevationView(_PlaneView):
         p.setBrush(HEAD)
         p.drawEllipse(QPointF(cx, cy), hr, hr)
 
+        color = TARGET if self.guess_mode else SOURCE
         src = self._to_screen(self.current[1])
-        p.setPen(QPen(with_alpha(SOURCE, 0.6), 2))
+        p.setPen(QPen(with_alpha(color, 0.6), 2))
         p.drawLine(QPointF(cx, cy), src)
         if abs(self.target[1] - self.current[1]) > 0.05:
             self._source_dot(p, self._to_screen(self.target[1]), TARGET, ring=True)
-        self._source_dot(p, src, SOURCE)
+        if self.answer is not None:
+            self._source_dot(p, self._to_screen(self.answer[1]), TRIANGLE)
+        self._source_dot(p, src, color)
         p.end()
 
 
@@ -890,7 +972,7 @@ class LevelMeter(QWidget):
 # ==========================================
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, score_file=None):
         super().__init__()
         self.setWindowTitle("Spatial Audio Demonstration System")
         self.resize(1480, 900)
@@ -907,6 +989,10 @@ class MainWindow(QMainWindow):
         self.keyframes = []         # (time, az, el)
         self._gesture = []
         self.render_job = None
+        self.game = None            # LocalizationGame while a game is running
+        self.game_phase = None      # "guess" or "reveal"
+        self._game_restore = None
+        self.scorebook = ScoreBook(score_file) if score_file else ScoreBook()
 
         self._build_ui()
         self._build_shortcuts()
@@ -937,6 +1023,7 @@ class MainWindow(QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(self._build_position_tab(), "Position")
         tabs.addTab(self._build_path_tab(), "Path")
+        tabs.addTab(self._build_game_tab(), "Game")
         tabs.addTab(self._build_audio_tab(), "Audio")
         tabs.addTab(self._build_render_tab(), "Settings")
         tabs.setFixedWidth(360)
@@ -1150,6 +1237,79 @@ class MainWindow(QMainWindow):
         scroll.setWidget(page)
         return scroll
 
+    def _build_game_tab(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+
+        play = QGroupBox("Where is the sound?")
+        gl = QGridLayout(play)
+        gl.addWidget(hint_label(
+            f"{ROUNDS} sounds come from hidden random directions. For each one, move your marker to "
+            f"where you hear it (drag on the 3D view or the top/side views, or use the arrow keys) "
+            f"and press Confirm or Enter. Closer guesses score much more: up to {MAX_POINTS} points "
+            f"per sound (about 880 at 10° off, 520 at 30°, 160 at 60°). Use headphones."), 0, 0, 1, 2)
+        self.game_difficulty = QComboBox()
+        self.game_difficulty.addItems(DIFFICULTIES)
+        self.game_difficulty.setCurrentIndex(1)
+        self.game_difficulty.currentTextChanged.connect(self._show_records)
+        self.game_sound = QComboBox()
+        self.game_sound.addItems(TEST_SIGNALS)
+        self.game_sound.setCurrentText("Noise bursts")
+        self.game_start_btn = QPushButton("Start game")
+        self.game_start_btn.clicked.connect(self._start_or_quit_game)
+        self.game_status = QLabel("Press Start to play.")
+        self.game_status.setWordWrap(True)
+        self.game_status.setStyleSheet("font-size: 13px; font-weight: 600;")
+        self.game_action_btn = QPushButton("Confirm guess")
+        self.game_action_btn.setMinimumHeight(34)
+        self.game_action_btn.setEnabled(False)
+        self.game_action_btn.clicked.connect(self._game_action)
+        self.game_result = QLabel("")
+        self.game_result.setWordWrap(True)
+        self.game_score = QLabel("")
+        gl.addWidget(QLabel("Difficulty"), 1, 0)
+        gl.addWidget(self.game_difficulty, 1, 1)
+        gl.addWidget(QLabel("Sound"), 2, 0)
+        gl.addWidget(self.game_sound, 2, 1)
+        gl.addWidget(self.game_start_btn, 3, 0, 1, 2)
+        gl.addWidget(self.game_status, 4, 0, 1, 2)
+        gl.addWidget(self.game_action_btn, 5, 0, 1, 2)
+        gl.addWidget(self.game_result, 6, 0, 1, 2)
+        gl.addWidget(self.game_score, 7, 0, 1, 2)
+        lay.addWidget(play)
+
+        last = QGroupBox("This game")
+        ll = QVBoxLayout(last)
+        self.last_game_list = QListWidget()
+        self.last_game_list.setFixedHeight(112)
+        ll.addWidget(self.last_game_list)
+        lay.addWidget(last)
+
+        records = QGroupBox("High scores")
+        rl = QGridLayout(records)
+        self.best_label = QLabel("")
+        self.records_list = QListWidget()
+        self.records_list.setFixedHeight(130)
+        export_btn = QPushButton("Export all results (CSV)…")
+        export_btn.clicked.connect(self._export_results)
+        reset_btn = QPushButton("Reset high scores…")
+        reset_btn.clicked.connect(self._reset_records)
+        rl.addWidget(self.best_label, 0, 0, 1, 2)
+        rl.addWidget(self.records_list, 1, 0, 1, 2)
+        rl.addWidget(export_btn, 2, 0)
+        rl.addWidget(reset_btn, 2, 1)
+        rl.addWidget(hint_label("Every guess is logged. The CSV (true vs guessed direction, error, "
+                                "front/back mix-ups) can be used for the listening-test statistics."),
+                     3, 0, 1, 2)
+        lay.addWidget(records)
+        lay.addStretch()
+        self._show_records()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        return scroll
+
     def _build_audio_tab(self):
         page = QWidget()
         lay = QVBoxLayout(page)
@@ -1335,6 +1495,7 @@ class MainWindow(QMainWindow):
             ("Shift+Up", nudge(0, 1)), ("Shift+Down", nudge(0, -1)),
             ("Home", lambda: self.apply_target(0.0, 0.0)),
             ("Space", lambda: self.play_btn.toggle()),
+            ("Return", self._game_action), ("Enter", self._game_action),
         ]
         for i, name in enumerate(SphereView.CAMERA_PRESETS):
             bindings.append((str(i + 1), lambda n=name: self.sphere.set_camera(n)))
@@ -1379,7 +1540,10 @@ class MainWindow(QMainWindow):
             duration = a.get("duration")
             self.waveform.set_progress(a.get("progress"))
             self.time_label.setText(f"{self._fmt(a.get('progress') * duration)} / {self._fmt(duration)}")
-            self.meter.set_levels(a.get("peak_L"), a.get("peak_R"), a.get("clipped") > 0)
+            if self.game is None:
+                self.meter.set_levels(a.get("peak_L"), a.get("peak_R"), a.get("clipped") > 0)
+            else:
+                self.meter.set_levels(0.0, 0.0, False)  # left/right levels would give the answer away
             if self.rec_btn.isChecked() or not self.recording_saved:
                 self.rec_label.setText(f"{a.get('rec_seconds'):.1f} s recorded")
             budget = 1000 * BLOCK_SIZE / self.sample_rate
@@ -1389,6 +1553,8 @@ class MainWindow(QMainWindow):
             self.underrun_label.setText(f"{int(a.get('underruns'))} buffer underruns")
         if self.follow_check.isChecked():
             target = current  # the path drives the source, not the manual target
+        if self.game is not None:
+            current, tri, weights = target, None, None  # never show where the hidden sound is
         self.sphere.set_state(target, current, tri, weights)
         self.top_view.set_state(target, current)
         self.elev_view.set_state(target, current)
@@ -1755,6 +1921,153 @@ class MainWindow(QMainWindow):
             self.render_label.setText("The render process stopped unexpectedly.")
             self.render_job = None
         self.render_btn.setEnabled(self.render_job is None)
+
+    # ----- localization game -----
+
+    def _start_or_quit_game(self):
+        if self.game is None:
+            self._start_game()
+        else:
+            self._end_game()
+            self.game_status.setText("Game stopped. Press Start to play again.")
+
+    def _start_game(self):
+        if not (self.audio and self.ready and self.stream_ok):
+            QMessageBox.information(self, "Game", "The audio engine is not ready yet.")
+            return
+        self._game_restore = {
+            "follow": self.follow_check.isChecked(), "lock_az": self.lock_az.isChecked(),
+            "lock_el": self.lock_el.isChecked(), "step": self.step_combo.currentIndex(),
+            "loop": self.loop_check.isChecked(), "target": (self.target_az, self.target_el),
+        }
+        self.follow_check.setChecked(False)
+        self.lock_az.setChecked(False)
+        self.step_combo.setCurrentIndex(0)
+        self.loop_check.setChecked(True)
+        self.game = LocalizationGame(self.game_difficulty.currentText())
+        for w in (self.game_difficulty, self.game_sound):
+            w.setEnabled(False)
+        self.game_start_btn.setText("Quit game")
+        self.game_action_btn.setEnabled(True)
+        self.top_view.guess_mode = self.elev_view.guess_mode = True
+        self.last_game_list.clear()
+        self._send("test", self.game_sound.currentText())
+        self._game_round_start()
+
+    def _game_round_start(self):
+        self.game_phase = "guess"
+        self._send("fixed", self.game.current_target)
+        self._send("seek", 0.0)
+        ear_level = DIFFICULTIES[self.game.difficulty] == (0.0, 0.0)
+        self.lock_el.setChecked(False)
+        self.apply_target(0.0, 0.0)
+        self.lock_el.setChecked(ear_level)  # easy: the marker only moves around the head
+        self.play_btn.setChecked(True)
+        self.game_status.setText(f"Sound {self.game.round_number} of {ROUNDS}: where is it coming from?")
+        self.game_action_btn.setText("Confirm guess (Enter)")
+        self.game_result.setText("")
+        self.game_score.setText(f"Score {self.game.total} / {ROUNDS * MAX_POINTS}")
+        self._set_game_view(None, None)
+
+    def _set_game_view(self, truth, result):
+        number = len(self.game.results) if truth is not None else self.game.round_number
+        self.sphere.game = {"title": f"Sound {number} of {ROUNDS}",
+                            "truth": None if truth is None else direction_vector(*truth), "result": result}
+        self.top_view.answer = self.elev_view.answer = truth
+        self.sphere.update()
+        self._refresh()
+
+    def _game_action(self):
+        if self.game is None:
+            return
+        if self.game_phase == "guess":
+            r = self.game.submit(self.target_az, self.target_el)
+            self.game_phase = "reveal"
+            mixup = "  ·  front/back mix-up" if r.front_back else ""
+            result = f"Off by {r.error:.0f}°  →  {r.points} points{mixup}"
+            self.game_result.setText(f"<b>{result}</b><br>The sound was at az {r.truth_az:.0f}°, "
+                                     f"el {r.truth_el:+.0f}°. It keeps playing from there.")
+            self.game_score.setText(f"Score {self.game.total} / {ROUNDS * MAX_POINTS}")
+            self.game_status.setText(f"Sound {len(self.game.results)} of {ROUNDS}: here it was.")
+            self.last_game_list.addItem(
+                f"{len(self.game.results)}.  {r.error:5.1f}°   {r.points:4d} pts   "
+                f"(sound az {r.truth_az:5.1f}°  el {r.truth_el:+5.1f}°){'   F/B' if r.front_back else ''}")
+            self.game_action_btn.setText("See results (Enter)" if self.game.finished else "Next sound (Enter)")
+            self._set_game_view((r.truth_az, r.truth_el), result)
+        elif self.game.finished:
+            self._finish_game()
+        else:
+            self._game_round_start()
+
+    def _finish_game(self):
+        game = self.game
+        rank, new_best = self.scorebook.record(game, self.game_sound.currentText())
+        self._end_game()
+        summary = f"Final score {game.total} / {ROUNDS * MAX_POINTS}  ·  mean error {game.mean_error:.0f}°"
+        mixups = sum(r.front_back for r in game.results)
+        if mixups:
+            summary += f"  ·  {mixups} front/back mix-up{'s' if mixups > 1 else ''}"
+        if new_best:
+            summary = "New high score!  " + summary
+        elif rank:
+            summary += f"  ·  #{rank} in the high scores"
+        self.game_status.setText(summary)
+        self.statusBar().showMessage(summary, 10000)
+        self._show_records()
+
+    def _end_game(self):
+        """Leave game mode and give the controls back as they were."""
+        self.game = None
+        self.game_phase = None
+        self._send("fixed", None)
+        self.play_btn.setChecked(False)
+        self.sphere.game = None
+        self.sphere.trail.clear()
+        self.top_view.answer = self.elev_view.answer = None
+        self.top_view.guess_mode = self.elev_view.guess_mode = False
+        restore = self._game_restore or {}
+        self.lock_az.setChecked(False)
+        self.lock_el.setChecked(False)
+        self.apply_target(*restore.get("target", (0.0, 0.0)))
+        self.lock_az.setChecked(restore.get("lock_az", False))
+        self.lock_el.setChecked(restore.get("lock_el", False))
+        self.step_combo.setCurrentIndex(restore.get("step", 0))
+        self.loop_check.setChecked(restore.get("loop", True))
+        self.follow_check.setChecked(restore.get("follow", False))
+        self._select_source()  # back to the input chosen in the Audio tab
+        for w in (self.game_difficulty, self.game_sound):
+            w.setEnabled(True)
+        self.game_start_btn.setText("Start game")
+        self.game_action_btn.setEnabled(False)
+        self.game_action_btn.setText("Confirm guess")
+        self._refresh()
+
+    def _show_records(self, *_):
+        difficulty = self.game_difficulty.currentText()
+        best = self.scorebook.best(difficulty)
+        self.best_label.setText(f"<b>Best: {best} / {ROUNDS * MAX_POINTS}</b>  ({difficulty})" if best
+                                else f"No games yet at {difficulty}.")
+        self.records_list.clear()
+        for i, entry in enumerate(self.scorebook.high_scores(difficulty), start=1):
+            self.records_list.addItem(f"{i:2d}.  {entry['score']:5d}    mean error {entry['mean_error']:5.1f}°"
+                                      f"    {entry['date']}")
+
+    def _export_results(self):
+        if not self.scorebook.data["history"]:
+            QMessageBox.information(self, "Export", "No games have been played yet.")
+            return
+        default = OUTPUT_DIR / "localization_results.csv"
+        path, _ = QFileDialog.getSaveFileName(self, "Export results", str(default), "CSV (*.csv)")
+        if path:
+            rows = self.scorebook.export_csv(path)
+            self.statusBar().showMessage(f"Exported {rows} guesses to {path}", 8000)
+
+    def _reset_records(self):
+        answer = QMessageBox.question(self, "Reset high scores",
+                                      "Delete all high scores? (The results history is kept.)")
+        if answer == QMessageBox.StandardButton.Yes:
+            self.scorebook.reset_high_scores()
+            self._show_records()
 
     def closeEvent(self, event):
         if not self.recording_saved and self._recorded_seconds() > 0:

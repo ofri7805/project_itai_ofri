@@ -143,6 +143,8 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
                 events.put(("saved", args[0]))
             elif cmd == "clear_clip":
                 engine.clipped = False
+            elif cmd == "fixed":
+                engine.fixed_direction = None if args[0] is None else direction_vector(*args[0])
             elif cmd == "path":
                 engine.trajectory = None if args[0] is None else Trajectory.from_dict(args[0])
         except Exception as exc:

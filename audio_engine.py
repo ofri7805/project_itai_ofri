@@ -97,6 +97,7 @@ class PlaybackEngine:
         self.current = self.target.copy()
         self.max_speed_deg_s = 360.0  # 0 -> jump instantly
         self.trajectory = None        # trajectory.Trajectory to follow instead of the target
+        self.fixed_direction = None   # unit vector that overrides both (game mode)
 
         # Recording of the processed output
         self.recording = False
@@ -213,7 +214,9 @@ class PlaybackEngine:
 
             # 2. Follow the path (timed by the playback position, so it matches an offline
             #    render), or move towards the user's target at the allowed speed
-            if self.trajectory is not None:
+            if self.fixed_direction is not None:
+                self.current = self.fixed_direction  # e.g. the hidden direction in the game
+            elif self.trajectory is not None:
                 self.current = self.trajectory.at(block_time)
             else:
                 max_step = np.radians(self.max_speed_deg_s) * L / self.sample_rate
