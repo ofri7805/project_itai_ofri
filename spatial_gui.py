@@ -45,6 +45,19 @@ TRIANGLE = QColor("#7ee081")
 HEAD = QColor("#c9b8a6")
 
 
+def list_output_devices():
+    """Stereo outputs, preferring WASAPI (low latency) on Windows."""
+    try:
+        import sounddevice as sd
+        apis = [api["name"] for api in sd.query_hostapis()]
+        devices = [(i, d) for i, d in enumerate(sd.query_devices()) if d["max_output_channels"] >= 2]
+    except Exception:
+        return []
+    preferred = "Windows WASAPI" if "Windows WASAPI" in apis else None
+    return [(i, d["name"]) for i, d in devices
+            if preferred is None or apis[d["hostapi"]] == preferred]
+
+
 def with_alpha(color, alpha):
     c = QColor(color)
     c.setAlphaF(max(0.0, min(1.0, alpha)))
@@ -993,6 +1006,17 @@ class MainWindow(QMainWindow):
         self.test_combo.activated.connect(self._test_signal_chosen)
         lay.addWidget(src)
 
+        out = QGroupBox("Output device")
+        ol = QVBoxLayout(out)
+        self.device_combo = QComboBox()
+        self.device_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.device_combo.addItem("System default", None)
+        for index, name in list_output_devices():
+            self.device_combo.addItem(name, index)
+        self.device_combo.activated.connect(self._device_chosen)
+        ol.addWidget(self.device_combo)
+        lay.addWidget(out)
+
         sofa = QGroupBox("HRTF set (SOFA)")
         sfl = QVBoxLayout(sofa)
         self.sofa_name = QLabel("—")
@@ -1248,7 +1272,12 @@ class MainWindow(QMainWindow):
         self.sofa_name.setText(f"Loading {self.sofa_path.name}…")
         self.statusBar().showMessage(f"Starting the audio engine: loading {self.sofa_path.name} "
                                      f"and building the triangle mesh…")
-        self.audio = AudioProcess(path, BLOCK_SIZE, self._engine_settings())
+        self.audio = AudioProcess(path, BLOCK_SIZE, self._engine_settings(), self.device_combo.currentData())
+
+    def _device_chosen(self, *_):
+        # The stream lives in the audio process: restart it on the new device
+        if self.sofa_path:
+            self.load_sofa(self.sofa_path)
 
     def _audio_ready(self, info):
         self.ready = True

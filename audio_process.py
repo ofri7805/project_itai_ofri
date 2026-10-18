@@ -40,7 +40,7 @@ def waveform_envelope(samples, bins=1200):
 # Child process
 # ==========================================
 
-def _audio_main(sofa_path, block_size, state_buffer, commands, events):
+def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=None):
     sys.setswitchinterval(0.0005)
     from audio_engine import PlaybackEngine, make_test_signal
     from dsp_engine import direction_vector, vector_to_angles
@@ -86,7 +86,7 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events):
         data = load_spatial_data(sofa_path)
         engine = SharedEngine(data, block_size)
         engine._last_target = None
-        error = engine.start_stream()
+        error = engine.start_stream(device)
     except Exception as exc:
         events.put(("fatal", f"{type(exc).__name__}: {exc}"))
         return
@@ -162,7 +162,7 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events):
 # ==========================================
 
 class AudioProcess:
-    def __init__(self, sofa_path, block_size, settings):
+    def __init__(self, sofa_path, block_size, settings, device=None):
         ctx = mp.get_context("spawn")
         self._buffer = ctx.RawArray("d", len(FIELDS))
         self.state = np.frombuffer(self._buffer, dtype=np.float64)
@@ -172,7 +172,7 @@ class AudioProcess:
         self.events = ctx.Queue()
         self._pending = []
         self.process = ctx.Process(
-            target=_audio_main, args=(str(sofa_path), block_size, self._buffer, self.commands, self.events),
+            target=_audio_main, args=(str(sofa_path), block_size, self._buffer, self.commands, self.events, device),
             daemon=True,
         )
         self.process.start()

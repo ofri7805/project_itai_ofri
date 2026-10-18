@@ -242,13 +242,20 @@ class PlaybackEngine:
         outdata[:, 0] = out_L
         outdata[:, 1] = out_R
 
-    def start_stream(self):
+    def start_stream(self, device=None):
+        """Open the output stream on `device` (sounddevice index), or the default output."""
         import sounddevice as sd
 
         # On Windows, WASAPI gives ~25 ms output latency (MME/DirectSound ~90-120 ms).
         # auto_convert lets it accept 44.1 kHz even when the device runs at 48/96 kHz.
+        def settings_for(index):
+            api = sd.query_hostapis(sd.query_devices(index)["hostapi"])["name"]
+            return sd.WasapiSettings(auto_convert=True) if api == "Windows WASAPI" else None
+
         attempts = []
-        for index, api in enumerate(sd.query_hostapis()):
+        if device is not None:
+            attempts.append((device, settings_for(device)))
+        for api in sd.query_hostapis():
             if api["name"] == "Windows WASAPI" and api["default_output_device"] >= 0:
                 attempts.append((api["default_output_device"], sd.WasapiSettings(auto_convert=True)))
         attempts.append((None, None))  # system default device
