@@ -31,6 +31,7 @@ from audio_process import AudioProcess, RenderJob
 from dsp_engine import direction_vector
 from import_export_audio import AUDIO_EXTENSIONS, INPUT_DIR, OUTPUT_DIR
 from read_sofa import DEFAULT_SOFA
+from scenes import GAME_SOUNDS, SCENES
 from localization_game import DIFFICULTIES, MAX_POINTS, ROUNDS, LocalizationGame, ScoreBook
 from trajectory import PRESETS, Trajectory, angles_of, make_preset, slerp
 
@@ -1253,7 +1254,7 @@ class MainWindow(QMainWindow):
         self.game_difficulty.setCurrentIndex(1)
         self.game_difficulty.currentTextChanged.connect(self._show_records)
         self.game_sound = QComboBox()
-        self.game_sound.addItems(TEST_SIGNALS)
+        self.game_sound.addItems(list(TEST_SIGNALS) + GAME_SOUNDS)
         self.game_sound.setCurrentText("Noise bursts")
         self.game_start_btn = QPushButton("Start game")
         self.game_start_btn.clicked.connect(self._start_or_quit_game)
@@ -1316,27 +1317,38 @@ class MainWindow(QMainWindow):
 
         src = QGroupBox("Input signal")
         sl = QGridLayout(src)
+        self.scene_radio = QRadioButton("Realistic scene (sound + motion)")
         self.song_radio = QRadioButton("Song file")
         self.test_radio = QRadioButton("Test signal")
         self.song_radio.setChecked(True)
         group = QButtonGroup(page)
+        group.addButton(self.scene_radio)
         group.addButton(self.song_radio)
         group.addButton(self.test_radio)
+        self.scene_combo = QComboBox()
+        self.scene_combo.addItems(SCENES)
+        self.scene_desc = hint_label(SCENES[self.scene_combo.currentText()].description)
+        self.scene_combo.currentTextChanged.connect(lambda t: self.scene_desc.setText(SCENES[t].description))
         self.song_combo = QComboBox()
         self.song_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse_song)
         self.test_combo = QComboBox()
         self.test_combo.addItems(TEST_SIGNALS)
-        sl.addWidget(self.song_radio, 0, 0, 1, 2)
-        sl.addWidget(self.song_combo, 1, 0)
-        sl.addWidget(browse, 1, 1)
-        sl.addWidget(self.test_radio, 2, 0, 1, 2)
-        sl.addWidget(self.test_combo, 3, 0, 1, 2)
+        sl.addWidget(self.scene_radio, 0, 0, 1, 2)
+        sl.addWidget(self.scene_combo, 1, 0, 1, 2)
+        sl.addWidget(self.scene_desc, 2, 0, 1, 2)
+        sl.addWidget(self.song_radio, 3, 0, 1, 2)
+        sl.addWidget(self.song_combo, 4, 0)
+        sl.addWidget(browse, 4, 1)
+        sl.addWidget(self.test_radio, 5, 0, 1, 2)
+        sl.addWidget(self.test_combo, 6, 0, 1, 2)
         note = QLabel("Broadband test signals (noise bursts, clicks) are the easiest to localize.")
         note.setWordWrap(True)
         note.setStyleSheet(f"color: {MUTED.name()};")
-        sl.addWidget(note, 4, 0, 1, 2)
+        sl.addWidget(note, 7, 0, 1, 2)
+        self.scene_radio.toggled.connect(lambda on: on and self._select_source())
+        self.scene_combo.activated.connect(self._scene_chosen)
         self.song_radio.toggled.connect(lambda on: on and self._select_source())
         self.test_radio.toggled.connect(lambda on: on and self._select_source())
         self.song_combo.activated.connect(lambda *_: self.song_radio.isChecked() and self._select_source())
@@ -1587,7 +1599,12 @@ class MainWindow(QMainWindow):
         if kind == "ready":
             self._audio_ready(event[1])
         elif kind == "audio_loaded":
-            _, name, envelope, duration = event
+            name, envelope, duration = event[1:4]
+            scene_path = event[4] if len(event) > 4 else None
+            if (scene_path is not None and self.game is None and self.scene_radio.isChecked()
+                    and name == self.scene_combo.currentText()):
+                self._set_path(Trajectory.from_dict(scene_path))
+                self.follow_check.setChecked(True)
             self.signal_name = name
             self.waveform.set_envelope(envelope)
             self.setWindowTitle(f"Spatial Audio Demonstration System — {name}")
@@ -1676,9 +1693,21 @@ class MainWindow(QMainWindow):
         else:
             self.test_radio.setChecked(True)  # toggled -> _select_source
 
+    def _scene_chosen(self, *_):
+        if self.scene_radio.isChecked():
+            self._select_source()
+        else:
+            self.scene_radio.setChecked(True)  # toggled -> _select_source
+
     def _select_source(self):
         if not (self.audio and self.ready):
             return
+        if self.scene_radio.isChecked():
+            self.statusBar().showMessage(f"Building the scene: {self.scene_combo.currentText()}…")
+            self._send("scene", self.scene_combo.currentText())
+            return
+        if self.path is not None and self.path.name in SCENES and self.follow_check.isChecked():
+            self.follow_check.setChecked(False)  # a scene's motion does not belong to other sounds
         if self.test_radio.isChecked():
             self._send("test", self.test_combo.currentText())
             return
@@ -1881,7 +1910,9 @@ class MainWindow(QMainWindow):
             return
         if self.sofa_path is None:
             return
-        if self.test_radio.isChecked():
+        if self.scene_radio.isChecked():
+            source, stem = ("scene", self.scene_combo.currentText()), self.scene_combo.currentText()
+        elif self.test_radio.isChecked():
             source, stem = ("test", self.test_combo.currentText()), self.test_combo.currentText()
         else:
             song = self.song_combo.currentData()

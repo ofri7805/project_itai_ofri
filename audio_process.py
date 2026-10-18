@@ -46,6 +46,7 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
     from dsp_engine import direction_vector, vector_to_angles
     from import_export_audio import load_as_mono, resample
     from spatial_parser import load_spatial_data
+    from scenes import is_scene_sound, make_scene, scene_sound
     from trajectory import Trajectory
 
     state = np.frombuffer(state_buffer, dtype=np.float64)
@@ -119,10 +120,18 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
                 state[IDX["duration"]] = engine.duration_s
                 events.put(("audio_loaded", path.stem, waveform_envelope(samples), engine.duration_s))
             elif cmd == "test":
-                samples = make_test_signal(args[0], fs)
+                # A test signal, or the sound of a scene by its short name (game sounds)
+                samples = scene_sound(args[0], fs) if is_scene_sound(args[0]) else make_test_signal(args[0], fs)
                 engine.set_audio(samples, args[0])
                 state[IDX["duration"]] = engine.duration_s
                 events.put(("audio_loaded", args[0], waveform_envelope(samples), engine.duration_s))
+            elif cmd == "scene":
+                # Sound plus its motion path; the GUI decides whether to follow the path
+                samples, path = make_scene(args[0], fs)
+                engine.set_audio(samples, args[0])
+                state[IDX["duration"]] = engine.duration_s
+                events.put(("audio_loaded", args[0], waveform_envelope(samples), engine.duration_s,
+                            path.to_dict()))
             elif cmd == "play":
                 requested_playing = bool(args[0])
                 engine.set_playing(requested_playing)
@@ -228,6 +237,7 @@ def _render_main(sofa_path, source, path_dict, output_path, block_size, options,
     """Render the whole input along a path to a WAV file, reporting progress."""
     try:
         from audio_engine import make_test_signal
+        from scenes import make_scene
         from import_export_audio import load_as_mono, resample, save_stereo
         from spatial_parser import load_spatial_data
         from trajectory import Trajectory, render_along_path
@@ -239,6 +249,8 @@ def _render_main(sofa_path, source, path_dict, output_path, block_size, options,
         events.put(("progress", 0.0, "Loading input…"))
         if kind == "test":
             samples = make_test_signal(value, fs)
+        elif kind == "scene":
+            samples = make_scene(value, fs)[0]
         else:
             samples, sr = load_as_mono(Path(value))
             if sr != fs:
