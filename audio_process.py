@@ -46,6 +46,7 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
     from dsp_engine import direction_vector, vector_to_angles
     from import_export_audio import load_as_mono, resample
     from spatial_parser import load_spatial_data
+    from trajectory import Trajectory
 
     state = np.frombuffer(state_buffer, dtype=np.float64)
 
@@ -142,6 +143,8 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
                 events.put(("saved", args[0]))
             elif cmd == "clear_clip":
                 engine.clipped = False
+            elif cmd == "path":
+                engine.trajectory = None if args[0] is None else Trajectory.from_dict(args[0])
         except Exception as exc:
             events.put(("error", f"{cmd}: {type(exc).__name__}: {exc}"))
 
@@ -211,5 +214,63 @@ class AudioProcess:
         if self.process.is_alive():
             self.send("quit")
             self.process.join(2.0)
+        if self.process.is_alive():
+            self.process.terminate()
+
+
+# ==========================================
+# Offline render (its own short-lived process)
+# ==========================================
+
+def _render_main(sofa_path, source, path_dict, output_path, block_size, options, events):
+    """Render the whole input along a path to a WAV file, reporting progress."""
+    try:
+        from audio_engine import make_test_signal
+        from import_export_audio import load_as_mono, resample, save_stereo
+        from spatial_parser import load_spatial_data
+        from trajectory import Trajectory, render_along_path
+
+        events.put(("progress", 0.0, "Loading HRTF set…"))
+        data = load_spatial_data(sofa_path)
+        fs = data["sample_rate"]
+        kind, value = source
+        events.put(("progress", 0.0, "Loading input…"))
+        if kind == "test":
+            samples = make_test_signal(value, fs)
+        else:
+            samples, sr = load_as_mono(Path(value))
+            if sr != fs:
+                samples, _ = resample(samples, sr, fs)
+
+        path = Trajectory.from_dict(path_dict)
+        left, right = render_along_path(
+            data, samples, path, block_size, options["interpolate"], options["crossfade"],
+            progress=lambda f: events.put(("progress", f, "Rendering…")))
+        save_stereo(left, right, fs, Path(output_path))
+        events.put(("done", str(output_path), len(left) / fs))
+    except Exception as exc:
+        events.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
+class RenderJob:
+    def __init__(self, sofa_path, source, path_dict, output_path, block_size, options):
+        ctx = mp.get_context("spawn")
+        self.events = ctx.Queue()
+        self.process = ctx.Process(
+            target=_render_main,
+            args=(str(sofa_path), source, path_dict, str(output_path), block_size, options, self.events),
+            daemon=True,
+        )
+        self.process.start()
+
+    def poll_events(self):
+        events = []
+        while True:
+            try:
+                events.append(self.events.get_nowait())
+            except queue.Empty:
+                return events
+
+    def cancel(self):
         if self.process.is_alive():
             self.process.terminate()

@@ -6,7 +6,9 @@ Run:  python spatial_gui.py
 Coordinates follow the SOFA file: azimuth 0 = front, 90 = left, 180 = back, 270 = right;
 elevation +90 = above the head, -90 = below.
 """
+import re
 import sys
+import time
 from collections import deque
 from pathlib import Path
 
@@ -18,16 +20,18 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QStyle,
+    QListWidget, QProgressBar, QScrollArea,
     QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QPushButton, QRadioButton, QSizePolicy, QSlider, QTabWidget, QVBoxLayout,
     QWidget,
 )
 
 from audio_engine import TEST_SIGNALS
-from audio_process import AudioProcess
+from audio_process import AudioProcess, RenderJob
 from dsp_engine import direction_vector
 from import_export_audio import AUDIO_EXTENSIONS, INPUT_DIR, OUTPUT_DIR
 from read_sofa import DEFAULT_SOFA
+from trajectory import PRESETS, Trajectory, angles_of, make_preset
 
 BLOCK_SIZE = 512
 UI_REFRESH_MS = 30
@@ -43,6 +47,7 @@ SOURCE = QColor("#ff6b5b")
 TARGET = QColor("#ffd166")
 TRIANGLE = QColor("#7ee081")
 HEAD = QColor("#c9b8a6")
+PATH = QColor("#b388ff")
 
 
 def list_output_devices():
@@ -111,6 +116,9 @@ class SphereView(QWidget):
         self.tri_indices = None
         self.tri_weights = None
         self.trail = deque(maxlen=90)
+        self.path_points = None
+        self.path_name = None
+        self.following = False
 
         self._drag_mode = None
         self._last_pos = None
@@ -124,6 +132,11 @@ class SphereView(QWidget):
         edges = np.vstack([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]])
         self.edges = np.unique(np.sort(edges, axis=1), axis=0)
         self._cache_key = None
+        self.update()
+
+    def set_path(self, points, name=None):
+        self.path_points = None if points is None else np.asarray(points)
+        self.path_name = name
         self.update()
 
     def set_state(self, target_angles, current_angles, tri_indices, tri_weights):
@@ -355,6 +368,7 @@ class SphereView(QWidget):
 
         # Far side of the sphere, then things behind the head, the head, and the near side
         p.drawPixmap(0, 0, back)
+        self._draw_path(p, c, behind=True)
         source_behind = self.current @ c < 0
         if self.show_trail:
             self._draw_trail(p, c, behind=True)
@@ -364,6 +378,7 @@ class SphereView(QWidget):
             self._draw_source(p)
         self._draw_head(p, c)
         p.drawPixmap(0, 0, front)
+        self._draw_path(p, c, behind=False)
         if self.show_trail:
             self._draw_trail(p, c, behind=False)
         if self.show_triangle and not source_behind:
@@ -516,6 +531,34 @@ class SphereView(QWidget):
         p.drawEllipse(src, 10, 10)
         p.setBrush(Qt.BrushStyle.NoBrush)
 
+    def _draw_path(self, p, c, behind):
+        """Draw the part of the motion path that is behind (or in front of) the head."""
+        P = self.path_points
+        if P is None or len(P) < 2:
+            return
+        X, Y, _ = self._project(P)
+        seg_behind = (P[1:] + P[:-1]) @ c < 0
+        pen = QPen(with_alpha(PATH, 0.4 if behind else 0.95), 1.5 if behind else 2.2)
+        if behind:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        run = QPolygonF()
+        for i in range(1, len(X)):
+            if seg_behind[i - 1] == behind:
+                if not len(run):
+                    run.append(QPointF(X[i - 1], Y[i - 1]))
+                run.append(QPointF(X[i], Y[i]))
+            elif len(run):
+                p.drawPolyline(run)
+                run = QPolygonF()
+        if len(run):
+            p.drawPolyline(run)
+        if (P[0] @ c < 0) == behind:
+            # Start of the path
+            p.setBrush(with_alpha(PATH, 0.4 if behind else 1.0))
+            p.drawEllipse(QPointF(X[0], Y[0]), 4, 4)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+
     def _draw_overlay(self, p):
         az, el = self.current_angles
         taz, tel = self.target_angles
@@ -524,8 +567,11 @@ class SphereView(QWidget):
             lines.append(f"Target   az {taz:6.1f}°   el {tel:+6.1f}°")
         if self.tri_weights is not None:
             lines.append("HRIR weights  " + " / ".join(f"{w:.2f}" for w in self.tri_weights))
+        if self.following and self.path_name:
+            lines.append(f"Following    {self.path_name}")
         p.setFont(QFont("Consolas", 10))
-        box = QRectF(12, 12, 300, 20 * len(lines) + 12)
+        width = max(300, max(p.fontMetrics().horizontalAdvance(line) for line in lines) + 24)
+        box = QRectF(12, 12, width, 20 * len(lines) + 12)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(with_alpha(PANEL, 0.85))
         p.drawRoundedRect(box, 6, 6)
@@ -595,6 +641,11 @@ class TopView(_PlaneView):
 
     def __init__(self, parent=None):
         super().__init__("Top view — azimuth", parent)
+        self.path_angles = None
+
+    def set_path(self, az, el):
+        self.path_angles = None if az is None else (np.asarray(az), np.asarray(el))
+        self.update()
 
     def _geom(self):
         R = min(self.width(), self.height() - 28) / 2 - 26
@@ -659,6 +710,10 @@ class TopView(_PlaneView):
         p.setPen(TEXT)
         p.drawText(QRectF(cx - hr - 22, cy - 8, 14, 16), Qt.AlignmentFlag.AlignCenter, "L")
         p.drawText(QRectF(cx + hr + 8, cy - 8, 14, 16), Qt.AlignmentFlag.AlignCenter, "R")
+
+        if self.path_angles is not None:
+            p.setPen(QPen(with_alpha(PATH, 0.9), 2))
+            p.drawPolyline(QPolygonF([self._to_screen(a, e) for a, e in zip(*self.path_angles)]))
 
         src = self._to_screen(*self.current)
         p.setPen(QPen(with_alpha(SOURCE, 0.6), 2))
@@ -848,9 +903,14 @@ class MainWindow(QMainWindow):
         self.signal_name = None
         self.target_az, self.target_el = 0.0, 0.0
         self.recording_saved = True
+        self.path = None            # trajectory.Trajectory shown in the views / followed by the engine
+        self.keyframes = []         # (time, az, el)
+        self._gesture = []
+        self.render_job = None
 
         self._build_ui()
         self._build_shortcuts()
+        self.gesture_timer = QTimer(self, interval=33, timeout=self._sample_gesture)
         self._populate_songs()
 
         self.timer = QTimer(self, interval=UI_REFRESH_MS, timeout=self._refresh)
@@ -876,8 +936,9 @@ class MainWindow(QMainWindow):
 
         tabs = QTabWidget()
         tabs.addTab(self._build_position_tab(), "Position")
+        tabs.addTab(self._build_path_tab(), "Path")
         tabs.addTab(self._build_audio_tab(), "Audio")
-        tabs.addTab(self._build_render_tab(), "Rendering && View")
+        tabs.addTab(self._build_render_tab(), "Settings")
         tabs.setFixedWidth(360)
 
         top = QHBoxLayout()
@@ -972,6 +1033,122 @@ class MainWindow(QMainWindow):
         lay.addWidget(keys)
         lay.addStretch()
         return page
+
+    def _build_path_tab(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+
+        def hint(text):
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet(f"color: {MUTED.name()};")
+            return label
+
+        current = QGroupBox("Current path")
+        cl = QGridLayout(current)
+        self.path_label = QLabel("No path yet: make one below.")
+        self.path_label.setWordWrap(True)
+        self.follow_check = QCheckBox("Follow the path while playing")
+        self.follow_check.toggled.connect(self._follow_toggled)
+        self.path_loop_check = QCheckBox("Loop the path")
+        self.path_loop_check.setChecked(True)
+        self.path_loop_check.toggled.connect(self._path_loop_changed)
+        save_btn = QPushButton("Save path…")
+        save_btn.clicked.connect(self._save_path)
+        load_btn = QPushButton("Load path…")
+        load_btn.clicked.connect(self._load_path)
+        cl.addWidget(self.path_label, 0, 0, 1, 2)
+        cl.addWidget(self.follow_check, 1, 0, 1, 2)
+        cl.addWidget(self.path_loop_check, 2, 0, 1, 2)
+        cl.addWidget(save_btn, 3, 0)
+        cl.addWidget(load_btn, 3, 1)
+        cl.addWidget(hint("The path is timed by the playback position, so seeking the song "
+                          "also moves the source along the path."), 4, 0, 1, 2)
+        lay.addWidget(current)
+
+        preset = QGroupBox("Preset path")
+        pf = QFormLayout(preset)
+        self.preset_combo = QComboBox()
+        self.preset_combo.addItems(PRESETS)
+        self.preset_start = QDoubleSpinBox(minimum=0.0, maximum=359.0, decimals=0, wrapping=True, suffix="°")
+        self.preset_el = QDoubleSpinBox(minimum=-90.0, maximum=90.0, decimals=0, suffix="°")
+        self.preset_speed = QDoubleSpinBox(minimum=5.0, maximum=720.0, decimals=0, value=60.0, suffix=" °/s")
+        self.preset_dir = QComboBox()
+        self.preset_dir.addItem("Left first (counter-clockwise)", 1)
+        self.preset_dir.addItem("Right first (clockwise)", -1)
+        self.preset_height = QDoubleSpinBox(minimum=5.0, maximum=90.0, decimals=0, value=60.0, suffix="°")
+        self._preset_fields = {"start_az": self.preset_start, "elevation": self.preset_el,
+                               "speed": self.preset_speed, "direction": self.preset_dir,
+                               "height": self.preset_height}
+        self.preset_combo.currentTextChanged.connect(self._preset_fields_enabled)
+        create_btn = QPushButton("Create path")
+        create_btn.clicked.connect(self._create_preset)
+        pf.addRow("Shape", self.preset_combo)
+        pf.addRow("Start azimuth", self.preset_start)
+        pf.addRow("Elevation", self.preset_el)
+        pf.addRow("Speed", self.preset_speed)
+        pf.addRow("Direction", self.preset_dir)
+        pf.addRow("Height (±)", self.preset_height)
+        pf.addRow(create_btn)
+        self._preset_fields_enabled(self.preset_combo.currentText())
+        lay.addWidget(preset)
+
+        gesture = QGroupBox("Record a gesture")
+        gl = QVBoxLayout(gesture)
+        gl.addWidget(hint("Press record, then move the source any way you like (3D view, top view, "
+                          "sliders, arrow keys). The motion, with its timing, becomes the path."))
+        self.gesture_btn = QPushButton("● Record gesture")
+        self.gesture_btn.setCheckable(True)
+        self.gesture_btn.toggled.connect(self._toggle_gesture)
+        self.gesture_label = QLabel("")
+        gl.addWidget(self.gesture_btn)
+        gl.addWidget(self.gesture_label)
+        lay.addWidget(gesture)
+
+        keys = QGroupBox("Keyframes")
+        kl = QGridLayout(keys)
+        kl.addWidget(hint("Place the source, pick a time and add a keyframe. Between keyframes the "
+                          "source moves along the sphere. Click a keyframe to jump to it."), 0, 0, 1, 3)
+        self.key_list = QListWidget()
+        self.key_list.setFixedHeight(110)
+        self.key_list.itemClicked.connect(self._keyframe_clicked)
+        self.key_time = QDoubleSpinBox(minimum=0.0, maximum=3600.0, decimals=1, singleStep=0.5, suffix=" s")
+        add_btn = QPushButton("Add current position at")
+        add_btn.clicked.connect(self._add_keyframe)
+        remove_btn = QPushButton("Remove")
+        remove_btn.clicked.connect(self._remove_keyframe)
+        clear_btn = QPushButton("Clear")
+        clear_btn.clicked.connect(self._clear_keyframes)
+        build_btn = QPushButton("Make path from keyframes")
+        build_btn.clicked.connect(self._path_from_keyframes)
+        kl.addWidget(self.key_list, 1, 0, 1, 3)
+        kl.addWidget(add_btn, 2, 0, 1, 2)
+        kl.addWidget(self.key_time, 2, 2)
+        kl.addWidget(remove_btn, 3, 0)
+        kl.addWidget(clear_btn, 3, 1)
+        kl.addWidget(build_btn, 4, 0, 1, 3)
+        lay.addWidget(keys)
+
+        render = QGroupBox("Render to file")
+        rl = QVBoxLayout(render)
+        rl.addWidget(hint("Spatializes the whole selected input (Audio tab) along the path and saves "
+                          "a stereo WAV. Runs offline in the background; playback keeps working."))
+        self.render_btn = QPushButton("Render to WAV…")
+        self.render_btn.clicked.connect(self._render_path)
+        self.render_progress = QProgressBar(minimum=0, maximum=1000, value=0)
+        self.render_progress.setTextVisible(False)
+        self.render_label = QLabel("")
+        self.render_label.setWordWrap(True)
+        rl.addWidget(self.render_btn)
+        rl.addWidget(self.render_progress)
+        rl.addWidget(self.render_label)
+        lay.addWidget(render)
+        lay.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(page)
+        return scroll
 
     def _build_audio_tab(self):
         page = QWidget()
@@ -1191,6 +1368,7 @@ class MainWindow(QMainWindow):
         if self.audio:
             for event in self.audio.poll_events():
                 self._handle_event(event)
+        self._poll_render()
         target = (self.target_az, self.target_el)
         current, tri, weights = target, None, None
         if self.audio and self.ready and self.stream_ok:
@@ -1209,6 +1387,8 @@ class MainWindow(QMainWindow):
                                    f"per block (budget {budget:.1f} ms)")
             self.cpu_label.setText(f"{100 * a.get('cpu_load'):.1f} %")
             self.underrun_label.setText(f"{int(a.get('underruns'))} buffer underruns")
+        if self.follow_check.isChecked():
+            target = current  # the path drives the source, not the manual target
         self.sphere.set_state(target, current, tri, weights)
         self.top_view.set_state(target, current)
         self.elev_view.set_state(target, current)
@@ -1297,6 +1477,7 @@ class MainWindow(QMainWindow):
             self.latency_label.setText("no audio device")
             QMessageBox.warning(self, "Audio output", f"Could not open the sound card:\n{info['error']}")
         self._select_source()
+        self._send_path()
 
     def _populate_songs(self):
         if INPUT_DIR.is_dir():
@@ -1399,6 +1580,182 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Saved {path}", 6000)
         return True
 
+    # ----- paths -----
+
+    def _set_path(self, path):
+        path.loop = self.path_loop_check.isChecked()
+        self.path = path
+        points = path.sample(400)
+        self.sphere.set_path(points, path.name)
+        self.top_view.set_path(*angles_of(points))
+        self.path_label.setText(f"<b>{path.name}</b> · {path.duration:.1f} s · {len(path.times)} points")
+        self._send_path()
+
+    def _send_path(self):
+        following = self.follow_check.isChecked() and self.path is not None
+        self.sphere.following = following
+        self._send("path", self.path.to_dict() if following else None)
+
+    def _follow_toggled(self, on):
+        if on and self.path is None:
+            QMessageBox.information(self, "Path", "Create, record or load a path first.")
+            self.follow_check.setChecked(False)
+            return
+        # When following stops, the source glides from where it is back to the manual target
+        self._send_path()
+
+    def _path_loop_changed(self, on):
+        if self.path is not None:
+            self.path.loop = on
+            self._send_path()
+
+    def _preset_fields_enabled(self, name):
+        used = PRESETS[name]
+        for key, widget in self._preset_fields.items():
+            widget.setEnabled(key in used)
+
+    def _create_preset(self):
+        self._set_path(make_preset(
+            self.preset_combo.currentText(), start_az=self.preset_start.value(),
+            elevation=self.preset_el.value(), speed=self.preset_speed.value(),
+            direction=self.preset_dir.currentData(), height=self.preset_height.value()))
+
+    def _toggle_gesture(self, on):
+        if on:
+            self.follow_check.setChecked(False)
+            self._gesture = []
+            self._gesture_t0 = time.perf_counter()
+            self.gesture_timer.start()
+            self.gesture_btn.setText("■ Stop recording")
+            self.gesture_btn.setStyleSheet("background: #b3261e; color: white;")
+            return
+        self.gesture_timer.stop()
+        self.gesture_btn.setText("● Record gesture")
+        self.gesture_btn.setStyleSheet("")
+        g = np.array(self._gesture) if self._gesture else np.zeros((0, 3))
+        # Trim the still parts before the first and after the last movement
+        moving = np.flatnonzero(np.any(np.abs(np.diff(g[:, 1:], axis=0)) > 1e-6, axis=1)) if len(g) > 1 else []
+        if len(moving) == 0:
+            self.gesture_label.setText("Nothing moved. Press record and move the source.")
+            return
+        g = g[moving[0]:moving[-1] + 2]
+        self._set_path(Trajectory.from_angles(g[:, 0], g[:, 1], g[:, 2], name="Recorded gesture"))
+        self.gesture_label.setText(f"Recorded {g[-1, 0] - g[0, 0]:.1f} s of motion.")
+
+    def _sample_gesture(self):
+        t = time.perf_counter() - self._gesture_t0
+        self._gesture.append((t, self.target_az, self.target_el))
+        self.gesture_label.setText(f"Recording… {t:.1f} s")
+
+    def _refresh_keyframe_list(self):
+        self.key_list.clear()
+        for t, az, el in self.keyframes:
+            self.key_list.addItem(f"{t:6.1f} s     az {az:6.1f}°     el {el:+5.1f}°")
+
+    def _add_keyframe(self):
+        t = self.key_time.value()
+        self.keyframes = sorted([k for k in self.keyframes if abs(k[0] - t) > 1e-6]
+                                + [(t, self.target_az, self.target_el)])
+        self._refresh_keyframe_list()
+        self.key_time.setValue(t + 2.0)
+
+    def _keyframe_clicked(self, item):
+        t, az, el = self.keyframes[self.key_list.row(item)]
+        self.apply_target(az, el)
+
+    def _remove_keyframe(self):
+        row = self.key_list.currentRow()
+        if row >= 0:
+            del self.keyframes[row]
+            self._refresh_keyframe_list()
+
+    def _clear_keyframes(self):
+        self.keyframes = []
+        self._refresh_keyframe_list()
+        self.key_time.setValue(0.0)
+
+    def _path_from_keyframes(self):
+        if len(self.keyframes) < 2:
+            QMessageBox.information(self, "Keyframes", "Add at least two keyframes at different times.")
+            return
+        t, az, el = np.array(self.keyframes).T
+        self._set_path(Trajectory.from_angles(t, az, el, name="Keyframes"))
+
+    @staticmethod
+    def _slug(text):
+        return re.sub(r"[^0-9A-Za-z]+", "_", text).strip("_").lower() or "path"
+
+    def _save_path(self):
+        if self.path is None:
+            QMessageBox.information(self, "Path", "There is no path to save yet.")
+            return
+        default = OUTPUT_DIR / f"{self._slug(self.path.name)}.json"
+        path, _ = QFileDialog.getSaveFileName(self, "Save path", str(default), "Path (*.json)")
+        if path:
+            self.path.save(path)
+            self.statusBar().showMessage(f"Saved path to {path}", 6000)
+
+    def _load_path(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Load path", str(OUTPUT_DIR), "Path (*.json)")
+        if not path:
+            return
+        try:
+            loaded = Trajectory.load(path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Load path", f"Could not read {Path(path).name}:\n{exc}")
+            return
+        self.path_loop_check.blockSignals(True)
+        self.path_loop_check.setChecked(loaded.loop)
+        self.path_loop_check.blockSignals(False)
+        self._set_path(loaded)
+
+    def _render_path(self):
+        if self.path is None:
+            QMessageBox.information(self, "Render", "Create, record or load a path first.")
+            return
+        if self.sofa_path is None:
+            return
+        if self.test_radio.isChecked():
+            source, stem = ("test", self.test_combo.currentText()), self.test_combo.currentText()
+        else:
+            song = self.song_combo.currentData()
+            if not song:
+                QMessageBox.information(self, "Render", "Choose an input signal in the Audio tab.")
+                return
+            source, stem = ("audio", song), Path(song).stem
+        default = OUTPUT_DIR / f"{self._slug(stem)}_{self._slug(self.path.name)}.wav"
+        out, _ = QFileDialog.getSaveFileName(self, "Render to WAV", str(default), "WAV (*.wav)")
+        if not out:
+            return
+        options = {"interpolate": self.interp_radio.isChecked(), "crossfade": self.crossfade_check.isChecked()}
+        self.render_job = RenderJob(self.sofa_path, source, self.path.to_dict(), out, BLOCK_SIZE, options)
+        self.render_btn.setEnabled(False)
+        self.render_progress.setValue(0)
+        self.render_label.setText("Starting…")
+
+    def _poll_render(self):
+        job = self.render_job
+        if job is None:
+            return
+        events = job.poll_events()
+        for event in events:
+            if event[0] == "progress":
+                self.render_progress.setValue(int(event[1] * 1000))
+                self.render_label.setText(event[2])
+            elif event[0] == "done":
+                self.render_progress.setValue(1000)
+                self.render_label.setText(f"Saved {Path(event[1]).name} ({self._fmt(event[2])})")
+                self.statusBar().showMessage(f"Rendered {event[1]}", 8000)
+                self.render_job = None
+            elif event[0] == "error":
+                self.render_label.setText(event[1])
+                QMessageBox.warning(self, "Render", event[1])
+                self.render_job = None
+        if self.render_job is not None and not events and not job.process.is_alive():
+            self.render_label.setText("The render process stopped unexpectedly.")
+            self.render_job = None
+        self.render_btn.setEnabled(self.render_job is None)
+
     def closeEvent(self, event):
         if not self.recording_saved and self._recorded_seconds() > 0:
             answer = QMessageBox.question(
@@ -1411,6 +1768,8 @@ class MainWindow(QMainWindow):
             if answer == QMessageBox.StandardButton.Save and not self._save_recording():
                 event.ignore()
                 return
+        if self.render_job:
+            self.render_job.cancel()
         if self.audio:
             self.audio.close()
         event.accept()
