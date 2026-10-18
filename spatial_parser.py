@@ -24,14 +24,27 @@ def create_triangles_grid(az, el): #בניית רשת המשולשים הכדו�
         
     return inverse_matrices, triangles
 
-def load_hrir_data(sofa_path="D2_44K_16bit_256tap_FIR_SOFA.sofa"):
+def load_spatial_data(sofa_path="D2_44K_16bit_256tap_FIR_SOFA.sofa"):
+    """Like load_hrir_data, but also returns the measurement positions and sample rate (for the GUI)."""
     data = load_sofa(sofa_path)
     az = data["source_position"][0]
     el = data["source_position"][1]
-    
+
     inverse_matrices, triangles = create_triangles_grid(az, el)
     all_indices = np.arange(len(az))
-    hrir_left = get_hrir(data, position_index=all_indices, ear=0)  
+    hrir_left = get_hrir(data, position_index=all_indices, ear=0)
     hrir_right = get_hrir(data, position_index=all_indices, ear=1)
-    
-    return hrir_left, hrir_right, inverse_matrices, triangles
+
+    return {
+        "hrir_left": hrir_left,
+        "hrir_right": hrir_right,
+        "inverse_matrices": inverse_matrices,
+        "triangles": triangles,
+        "az": az,
+        "el": el,
+        "sample_rate": int(data["sampling_rate"]),
+    }
+
+def load_hrir_data(sofa_path="D2_44K_16bit_256tap_FIR_SOFA.sofa"):
+    d = load_spatial_data(sofa_path)
+    return d["hrir_left"], d["hrir_right"], d["inverse_matrices"], d["triangles"]

@@ -3,3 +3,6 @@ scipy
 h5py
 soundfile
 matplotlib
+sounddevice
+PyQt6
+pygame
