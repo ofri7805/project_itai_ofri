@@ -73,6 +73,7 @@ class PlaybackEngine:
         self.spatializer = Spatializer(
             spatial_data["hrir_left"], spatial_data["hrir_right"],
             spatial_data["inverse_matrices"], spatial_data["triangles"], block_size,
+            sample_rate=spatial_data["sample_rate"],
         )
         self.block_size = block_size
         self.sample_rate = spatial_data["sample_rate"]
@@ -143,7 +144,7 @@ class PlaybackEngine:
             self.position = pos - pos % self.block_size
 
     def set_option(self, name, value):
-        """Change a rendering option ('interpolate' / 'crossfade') between blocks."""
+        """Change a rendering option ('mode' / 'crossfade') between blocks."""
         with self.lock:
             setattr(self.spatializer, name, value)
 

@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import (
 
 from audio_engine import TEST_SIGNALS
 from audio_process import AudioProcess, RenderJob
-from dsp_engine import direction_vector
+from dsp_engine import INTERPOLATION_MODES, direction_vector
 from import_export_audio import AUDIO_EXTENSIONS, INPUT_DIR, OUTPUT_DIR
 from read_sofa import DEFAULT_SOFA
 from scenes import GAME_SOUNDS, SCENES
@@ -1411,16 +1411,23 @@ class MainWindow(QMainWindow):
 
         dsp = QGroupBox("HRTF rendering")
         dl = QVBoxLayout(dsp)
-        self.interp_radio = QRadioButton("Interpolate between 3 measured HRIRs")
-        self.nearest_radio = QRadioButton("Nearest measured HRIR only")
-        self.interp_radio.setChecked(True)
-        self.interp_radio.toggled.connect(lambda on: self._set("interpolate", on))
+        self.mode_radios = {
+            "logmag": QRadioButton("Log-magnitude + ITD (minimum phase)"),
+            "barycentric": QRadioButton("Mix 3 measured HRIRs (time domain)"),
+            "nearest": QRadioButton("Nearest measured HRIR only"),
+        }
+        self.mode_radios["logmag"].setChecked(True)
+        for name, radio in self.mode_radios.items():
+            radio.toggled.connect(lambda on, n=name: on and self._set("interp_mode", INTERPOLATION_MODES.index(n)))
         self.crossfade_check = QCheckBox("Crossfade between filters (anti-click)")
         self.crossfade_check.setChecked(True)
         self.crossfade_check.toggled.connect(lambda on: self._set("crossfade", on))
-        for w in (self.interp_radio, self.nearest_radio, self.crossfade_check):
+        for w in (*self.mode_radios.values(), self.crossfade_check):
             dl.addWidget(w)
-        ab = QLabel("Turn these off to hear the jumps and clicks that interpolation and crossfading remove.")
+        ab = QLabel("Mixing HRIRs in the time domain can cancel some frequencies between measured "
+                    "directions; the log-magnitude method mixes the spectra in dB and the arrival "
+                    "time of each ear separately, so it cannot. Compare them, and turn crossfading "
+                    "off to hear the clicks it removes.")
         ab.setWordWrap(True)
         ab.setStyleSheet(f"color: {MUTED.name()};")
         dl.addWidget(ab)
@@ -1582,8 +1589,12 @@ class MainWindow(QMainWindow):
             "target_az": self.target_az, "target_el": self.target_el,
             "gain": 10 ** (self.vol_slider.value() / 20), "muted": self.mute_check.isChecked(),
             "loop": self.loop_check.isChecked(), "max_speed": self.speed_slider.value(),
-            "interpolate": self.interp_radio.isChecked(), "crossfade": self.crossfade_check.isChecked(),
+            "interp_mode": INTERPOLATION_MODES.index(self._interp_mode()),
+            "crossfade": self.crossfade_check.isChecked(),
         }
+
+    def _interp_mode(self):
+        return next(name for name, radio in self.mode_radios.items() if radio.isChecked())
 
     def _set(self, name, value):
         """Continuous control: written to shared memory, picked up by the next audio block."""
@@ -1634,7 +1645,7 @@ class MainWindow(QMainWindow):
         self.sofa_path = Path(path)
         self.sofa_name.setText(f"Loading {self.sofa_path.name}…")
         self.statusBar().showMessage(f"Starting the audio engine: loading {self.sofa_path.name} "
-                                     f"and building the triangle mesh…")
+                                     f"and preparing the HRTF filters…")
         self.audio = AudioProcess(path, BLOCK_SIZE, self._engine_settings(), self.device_combo.currentData())
 
     def _device_chosen(self, *_):
@@ -1924,7 +1935,7 @@ class MainWindow(QMainWindow):
         out, _ = QFileDialog.getSaveFileName(self, "Render to WAV", str(default), "WAV (*.wav)")
         if not out:
             return
-        options = {"interpolate": self.interp_radio.isChecked(), "crossfade": self.crossfade_check.isChecked()}
+        options = {"mode": self._interp_mode(), "crossfade": self.crossfade_check.isChecked()}
         self.render_job = RenderJob(self.sofa_path, source, self.path.to_dict(), out, BLOCK_SIZE, options)
         self.render_btn.setEnabled(False)
         self.render_progress.setValue(0)

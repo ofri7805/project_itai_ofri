@@ -10,6 +10,7 @@ GUI -> audio:  continuous controls in a shared array (read by the callback on ev
 audio -> GUI:  live state in the same shared array, results through an event queue.
 """
 import multiprocessing as mp
+import os
 import queue
 import sys
 import time
@@ -19,12 +20,20 @@ import numpy as np
 
 FIELDS = [
     # written by the GUI
-    "target_az", "target_el", "gain", "muted", "loop", "max_speed", "interpolate", "crossfade",
+    "target_az", "target_el", "gain", "muted", "loop", "max_speed", "interp_mode", "crossfade",
     # written by the audio process
     "cur_az", "cur_el", "tri0", "tri1", "tri2", "w0", "w1", "w2", "peak_L", "peak_R", "clipped",
     "progress", "duration", "playing", "recording", "rec_seconds", "block_ms", "block_ms_max", "cpu_load", "underruns",
 ]
 IDX = {name: i for i, name in enumerate(FIELDS)}
+
+CACHE_DIR = Path(os.environ.get("APPDATA", Path.home())) / "SpatialAudioDemo" / "cache"
+
+
+def delay_cache_path(sofa_path, n_fft):
+    """Where the per-ear HRIR delays of a SOFA file are cached (they take seconds to compute)."""
+    stat = os.stat(sofa_path)
+    return str(CACHE_DIR / f"{Path(sofa_path).stem}_{stat.st_size}_{int(stat.st_mtime)}_n{n_fft}_delays.npy")
 
 
 def waveform_envelope(samples, bins=1200):
@@ -43,7 +52,7 @@ def waveform_envelope(samples, bins=1200):
 def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=None):
     sys.setswitchinterval(0.0005)
     from audio_engine import PlaybackEngine, make_test_signal
-    from dsp_engine import direction_vector, vector_to_angles
+    from dsp_engine import INTERPOLATION_MODES, direction_vector, vector_to_angles
     from import_export_audio import load_as_mono, resample
     from spatial_parser import load_spatial_data
     from scenes import is_scene_sound, make_scene, scene_sound
@@ -64,7 +73,7 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
             self.muted = bool(s[IDX["muted"]])
             self.loop = bool(s[IDX["loop"]])
             self.max_speed_deg_s = s[IDX["max_speed"]]
-            self.spatializer.interpolate = bool(s[IDX["interpolate"]])
+            self.spatializer.mode = INTERPOLATION_MODES[int(s[IDX["interp_mode"]])]
             self.spatializer.crossfade = bool(s[IDX["crossfade"]])
 
             start = time.perf_counter()
@@ -88,6 +97,8 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
         data = load_spatial_data(sofa_path)
         engine = SharedEngine(data, block_size)
         engine._last_target = None
+        # Ready for the log-magnitude mode before the stream starts, so switching never stalls audio
+        engine.spatializer.prepare_logmag(delay_cache_path(sofa_path, engine.spatializer.N))
         error = engine.start_stream(device)
     except Exception as exc:
         events.put(("fatal", f"{type(exc).__name__}: {exc}"))
@@ -237,6 +248,7 @@ def _render_main(sofa_path, source, path_dict, output_path, block_size, options,
     """Render the whole input along a path to a WAV file, reporting progress."""
     try:
         from audio_engine import make_test_signal
+        from dsp_engine import Spatializer
         from scenes import make_scene
         from import_export_audio import load_as_mono, resample, save_stereo
         from spatial_parser import load_spatial_data
@@ -258,8 +270,9 @@ def _render_main(sofa_path, source, path_dict, output_path, block_size, options,
 
         path = Trajectory.from_dict(path_dict)
         left, right = render_along_path(
-            data, samples, path, block_size, options["interpolate"], options["crossfade"],
-            progress=lambda f: events.put(("progress", f, "Rendering…")))
+            data, samples, path, block_size, options["mode"], options["crossfade"],
+            progress=lambda f: events.put(("progress", f, "Rendering…")),
+            delay_cache=delay_cache_path(sofa_path, Spatializer.fft_size(block_size, data["hrir_left"].shape[0])))
         save_stereo(left, right, fs, Path(output_path))
         events.put(("done", str(output_path), len(left) / fs))
     except Exception as exc:

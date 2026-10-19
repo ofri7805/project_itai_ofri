@@ -153,13 +153,16 @@ def make_preset(name, start_az=0.0, elevation=0.0, speed=60.0, direction=1, heig
 # Offline rendering
 # ==========================================
 
-def render_along_path(spatial_data, samples, path, block_size=512, interpolate=True, crossfade=True,
-                      progress=None):
+def render_along_path(spatial_data, samples, path, block_size=512, mode="barycentric", crossfade=True,
+                      progress=None, delay_cache=None):
     """Spatialize a whole mono signal along a path (not real-time). Returns (left, right)."""
-    s = Spatializer(spatial_data["hrir_left"], spatial_data["hrir_right"],
-                    spatial_data["inverse_matrices"], spatial_data["triangles"], block_size)
-    s.interpolate, s.crossfade = interpolate, crossfade
     fs = spatial_data["sample_rate"]
+    s = Spatializer(spatial_data["hrir_left"], spatial_data["hrir_right"],
+                    spatial_data["inverse_matrices"], spatial_data["triangles"], block_size,
+                    sample_rate=fs)
+    s.mode, s.crossfade = mode, crossfade
+    if mode == "logmag":
+        s.prepare_logmag(delay_cache)
 
     remainder = len(samples) % block_size
     if remainder:
