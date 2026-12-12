@@ -1,0 +1,77 @@
+# Spatial Audio Demonstration System
+
+Real-time 3D binaural spatial audio rendering system for stereo headphones, developed at **SIPL (Signal & Image Processing Lab)**, Viterbi Faculty of Electrical & Computer Engineering, Technion.
+
+- **Authors:** Itai Barzilai & Ofri Zahavi
+- **Supervisor:** Hadas Ophir
+- **Project:** Project A (`P 10799-2-26`, Spring 2026)
+
+---
+
+## Quick Start for Lab Staff (Zero Installation — Windows)
+
+> **Important:** Wear **stereo headphones** — binaural HRTF rendering requires full Left/Right acoustic isolation.
+
+1. Download **`SpatialAudioDemo_Windows_Portable.zip`** from the [GitHub Releases](../../releases) page (or from the lab handoff folder).
+2. Right-click the ZIP → **Extract All…** to any local folder (e.g., Desktop).
+3. Open the extracted `SpatialAudioDemo` folder and double-click **`SpatialAudioDemo.exe`**.
+   - *(If Windows SmartScreen shows a blue prompt for an unsigned university app, click **More info → Run anyway**.)*
+4. Click **Play** (or switch to the **Audio** tab to pick a demo track, synthesized **Helicopter / Mosquito** scene, or test signal) and drag the sound source around the 3D sphere.
+
+You can drop any `.mp3`, `.wav`, `.flac`, or `.ogg` file into the `input/` folder next to `SpatialAudioDemo.exe` (or open it from the **Audio** tab). Recorded sessions, offline trajectory renders, and blind-test CSV exports are saved to `output/`.
+
+---
+
+## Quick Start from Source (Windows / macOS / Linux)
+
+Requires **Python 3.10–3.14**.
+
+- **Windows:** Double-click **`Run_Spatial_Audio.bat`** (automatically creates `.venv`, installs dependencies on first run, and launches the GUI).
+- **macOS / Linux:**
+  ```bash
+  chmod +x run_spatial_audio.sh
+  ./run_spatial_audio.sh
+  ```
+- **Manual CLI:**
+  ```bash
+  pip install -r requirements.txt
+  python spatial_gui.py
+  ```
+
+---
+
+## Features & Interface Overview
+
+| Tab | Capabilities |
+|---|---|
+| **Position** | Interactive 3D sphere (`SphereView`) + synced Top (azimuth) & Side (elevation) dials, 5 animated camera views (keys `1`–`5`), live ConvexHull triangle & barycentric weight visualization |
+| **Path** | Spherical SLERP trajectories (`Circle`, `Vertical bounce`, `Spiral`, `Left↔Right`, `Front↔Back`), 30 Hz mouse gesture recording, keyframe editor, JSON save/load, background offline WAV render |
+| **Game** | Blind localization test (Metric 3): 5 hidden rounds across 3 difficulty tiers, non-linear accuracy score, automatic Front–Back confusion tagging, hidden L/R meters, CSV export |
+| **Audio** | Built-in demo songs (`input/`), synthesized **Helicopter** & **Mosquito** scenes (Doppler + air absorption + 1/r distance), broadband test signals (Pink Noise, Noise Bursts, Click Train), custom `.sofa` loader, live WAV recording |
+| **Settings** | Live A/B interpolation switcher (`Log-Mag + ITD`, `Barycentric`, `Nearest`), Anti-Click Raised-Cosine Crossfade toggle, Windows WASAPI low-latency output selector, angular slew-rate limiter |
+
+### Keyboard Shortcuts
+- **Left-drag** on 3D sphere / 2D dials: move sound source in real time
+- **Right-drag / Mouse wheel** on 3D sphere: orbit camera & zoom
+- **Arrow keys (`Shift` for fine 1° steps):** nudge azimuth / elevation
+- **`Space` / `Home`:** play–pause / reset source to front `(0°, 0°)`
+- **`1`–`5`:** switch camera preset (`3D`, `Front`, `Top`, `Side`, `Behind`)
+- **`Enter`:** submit guess / advance round in the blind localization game
+
+---
+
+## Architecture & Verification
+
+- **HRTF Dataset:** SADIE II Subject D2 (`D2_44K_16bit_256tap_FIR_SOFA.sofa` — 8,802 directions, 256-tap FIR at 44.1 kHz), triangulated into 17,600 spherical `ConvexHull` triangles with pre-computed inverse basis matrices (`spatial_parser.py`).
+- **Spatial DSP (`dsp_engine.py`):** Coherence-weighted Log-Magnitude + Minimum-Phase + per-ear fractional ITD interpolation, Overlap-Save FFT filtering (`L = 512`, `N = 1024`), and 512-sample Raised-Cosine Crossfade (`−55.2 dB` click suppression).
+- **Real-Time Multi-Process Audio (`audio_process.py`, `audio_engine.py`):** GIL-isolated child process, lock-free 28-float64 `RawArray` IPC (`0.48 µs`), Windows WASAPI `auto_convert` output (`31.1 ms` mean end-to-end latency, `1.82 ms` mean DSP block time, 0 dropouts).
+- **Leave-One-Out Evaluation:** Run `python evaluate_interpolation.py` to reproduce the 4-fold random & whole-ring cross-validation table and `output/hrtf_interpolation_eval.png`.
+
+---
+
+## Rebuilding the Windows Portable Bundle
+
+```bash
+python packaging/build_windows_portable.py
+```
+Generates `dist/SpatialAudioDemo/` and `dist/SpatialAudioDemo_Windows_Portable.zip`.

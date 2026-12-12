@@ -1,9 +1,14 @@
+import sys
 from pathlib import Path
 import scipy.signal as signal
 import numpy as np
 import soundfile as sf
 
-SCRIPT_DIR = Path(__file__).resolve().parent
+SCRIPT_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
 INPUT_DIR = SCRIPT_DIR / "input"
 OUTPUT_DIR = SCRIPT_DIR / "output"
 AUDIO_EXTENSIONS = {".wav", ".flac", ".ogg", ".mp3"}

@@ -5,4 +5,5 @@ soundfile
 matplotlib
 sounddevice
 PyQt6
-pygame
+# Optional (only for legacy 2D prototype Main_Execution.py):
+# pygame

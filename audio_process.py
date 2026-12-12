@@ -28,11 +28,24 @@ FIELDS = [
 IDX = {name: i for i, name in enumerate(FIELDS)}
 
 CACHE_DIR = Path(os.environ.get("APPDATA", Path.home())) / "SpatialAudioDemo" / "cache"
+APP_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
+BUNDLED_CACHE_DIR = APP_DIR / "cache"
 
 
 def delay_cache_path(sofa_path, n_fft):
-    """Where the per-ear HRIR delays of a SOFA file are cached (they take seconds to compute)."""
+    """Where the per-ear HRIR delays of a SOFA file are cached (they take seconds to compute).
+
+    Checks a pre-bundled mtime-independent cache next to the app first (for instant first-run
+    startup in portable lab distributions), then falls back to the user's APPDATA cache.
+    """
     stat = os.stat(sofa_path)
+    bundled = BUNDLED_CACHE_DIR / f"{Path(sofa_path).stem}_{stat.st_size}_n{n_fft}_delays.npy"
+    if bundled.is_file():
+        return str(bundled)
     return str(CACHE_DIR / f"{Path(sofa_path).stem}_{stat.st_size}_{int(stat.st_mtime)}_n{n_fft}_delays.npy")
 
 

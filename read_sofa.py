@@ -6,15 +6,21 @@ SOFA files are HDF5/NetCDF; this script uses h5py (no MATLAB SOFA toolbox requir
 
 from __future__ import annotations
 
-import argparse 
+import argparse
+import sys
 from pathlib import Path
 from typing import Any
 
 import h5py
 import numpy as np
 
-# Default filename in this project (Windows is case-insensitive for the extension).
-DEFAULT_SOFA = Path(__file__).resolve().parent / "D2_44K_16bit_256tap_FIR_SOFA.sofa"
+# Default filename in this project (works both from source and when frozen by PyInstaller).
+APP_DIR = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent
+)
+DEFAULT_SOFA = APP_DIR / "D2_44K_16bit_256tap_FIR_SOFA.sofa"
 
 
 def _decode_attr(value: Any) -> str | Any:
