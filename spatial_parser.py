@@ -1,6 +1,6 @@
 import numpy as np
 from scipy.spatial import ConvexHull
-from read_sofa import load_sofa, get_hrir
+from read_sofa import DEFAULT_SOFA, load_sofa, get_hrir
 
 def create_triangles_grid(az, el): #בניית רשת המשולשים הכדורית
     az_rad = np.radians(az)
@@ -24,7 +24,7 @@ def create_triangles_grid(az, el): #בניית רשת המשולשים הכדו�
         
     return inverse_matrices, triangles
 
-def load_spatial_data(sofa_path="D2_44K_16bit_256tap_FIR_SOFA.sofa"):
+def load_spatial_data(sofa_path=DEFAULT_SOFA):
     """Like load_hrir_data, but also returns the measurement positions and sample rate (for the GUI)."""
     data = load_sofa(sofa_path)
     az = data["source_position"][0]
@@ -45,6 +45,6 @@ def load_spatial_data(sofa_path="D2_44K_16bit_256tap_FIR_SOFA.sofa"):
         "sample_rate": int(data["sampling_rate"]),
     }
 
-def load_hrir_data(sofa_path="D2_44K_16bit_256tap_FIR_SOFA.sofa"):
+def load_hrir_data(sofa_path=DEFAULT_SOFA):
     d = load_spatial_data(sofa_path)
     return d["hrir_left"], d["hrir_right"], d["inverse_matrices"], d["triangles"]

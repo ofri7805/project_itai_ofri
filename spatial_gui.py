@@ -68,6 +68,7 @@ def list_output_devices():
 def hint_label(text):
     label = QLabel(text)
     label.setWordWrap(True)
+    label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
     label.setStyleSheet(f"color: {MUTED.name()};")
     return label
 
@@ -1241,14 +1242,14 @@ class MainWindow(QMainWindow):
     def _build_game_tab(self):
         page = QWidget()
         lay = QVBoxLayout(page)
+        lay.setSpacing(10)
 
         play = QGroupBox("Where is the sound?")
         gl = QGridLayout(play)
+        gl.setContentsMargins(10, 14, 10, 10)
         gl.addWidget(hint_label(
-            f"{ROUNDS} sounds come from hidden random directions. For each one, move your marker to "
-            f"where you hear it (drag on the 3D view or the top/side views, or use the arrow keys) "
-            f"and press Confirm or Enter. Closer guesses score much more: up to {MAX_POINTS} points "
-            f"per sound (about 880 at 10° off, 520 at 30°, 160 at 60°). Use headphones."), 0, 0, 1, 2)
+            f"{ROUNDS} sounds play from hidden random directions. Move your marker where you hear "
+            f"each sound and press Confirm (or Enter). Up to {MAX_POINTS} pts/round. Use headphones."), 0, 0, 1, 2)
         self.game_difficulty = QComboBox()
         self.game_difficulty.addItems(DIFFICULTIES)
         self.game_difficulty.setCurrentIndex(1)
@@ -1288,9 +1289,10 @@ class MainWindow(QMainWindow):
 
         records = QGroupBox("High scores")
         rl = QGridLayout(records)
+        rl.setContentsMargins(10, 14, 10, 10)
         self.best_label = QLabel("")
         self.records_list = QListWidget()
-        self.records_list.setFixedHeight(130)
+        self.records_list.setFixedHeight(105)
         export_btn = QPushButton("Export all results (CSV)…")
         export_btn.clicked.connect(self._export_results)
         reset_btn = QPushButton("Reset high scores…")
@@ -1299,8 +1301,7 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.records_list, 1, 0, 1, 2)
         rl.addWidget(export_btn, 2, 0)
         rl.addWidget(reset_btn, 2, 1)
-        rl.addWidget(hint_label("Every guess is logged. The CSV (true vs guessed direction, error, "
-                                "front/back mix-ups) can be used for the listening-test statistics."),
+        rl.addWidget(hint_label("Every round is logged to CSV (true vs. guessed direction, error, F/B mix-ups)."),
                      3, 0, 1, 2)
         lay.addWidget(records)
         lay.addStretch()
@@ -1424,12 +1425,11 @@ class MainWindow(QMainWindow):
         self.crossfade_check.toggled.connect(lambda on: self._set("crossfade", on))
         for w in (*self.mode_radios.values(), self.crossfade_check):
             dl.addWidget(w)
-        ab = QLabel("Mixing HRIRs in the time domain can cancel some frequencies between measured "
-                    "directions; the log-magnitude method mixes the spectra in dB and the arrival "
-                    "time of each ear separately, so it cannot. Compare them, and turn crossfading "
-                    "off to hear the clicks it removes.")
-        ab.setWordWrap(True)
-        ab.setStyleSheet(f"color: {MUTED.name()};")
+        ab = hint_label(
+            "Time-domain HRIR mixing can cancel high frequencies between rings; log-magnitude "
+            "blends dB spectra and per-ear delays separately to avoid comb notches. Toggle "
+            "crossfading to audition click suppression live."
+        )
         dl.addWidget(ab)
         lay.addWidget(dsp)
 
@@ -1467,7 +1467,11 @@ class MainWindow(QMainWindow):
         lay.addWidget(info)
         lay.addStretch()
         self._speed_changed(self.speed_slider.value())
-        return page
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(page)
+        return scroll
 
     def _build_transport(self):
         bar = QWidget()

@@ -1,3 +1,4 @@
+import math
 import sys
 from pathlib import Path
 import scipy.signal as signal
@@ -28,10 +29,19 @@ def _audio_files_in(folder: Path) -> list[Path]:
     )
 
 def resample(audio_samples, current_sr, target_sr=44100):
-    print(f"Original sampling rate is {current_sr} Hz. Resampling to {target_sr}Hz...")
-    num_new_samples = int(len(audio_samples) * (target_sr / current_sr))
-    resampled_audio = signal.resample(audio_samples, num_new_samples)
-    return resampled_audio, target_sr
+    current_sr = int(round(current_sr))
+    target_sr = int(round(target_sr))
+    if current_sr == target_sr or len(audio_samples) == 0:
+        return np.asarray(audio_samples, dtype=np.float64), target_sr
+    g = math.gcd(current_sr, target_sr)
+    up, down = target_sr // g, current_sr // g
+    # Polyphase rational resampling is ~100x faster than giant-FFT resample and avoids prime-length stalls
+    if max(up, down) <= 1000:
+        resampled_audio = signal.resample_poly(audio_samples, up, down)
+    else:
+        num_new_samples = int(round(len(audio_samples) * (target_sr / current_sr)))
+        resampled_audio = signal.resample(audio_samples, num_new_samples)
+    return np.asarray(resampled_audio, dtype=np.float64), target_sr
 
 def find_input_song(n) -> Path:
     """Return the num audio file in input/ or, if empty, in the project folder."""
@@ -45,15 +55,15 @@ def find_input_song(n) -> Path:
         f"Supported: {', '.join(sorted(AUDIO_EXTENSIONS))}"
     )
 
-def load_as_mono(audio_path: Path) -> tuple[np.ndarray, int]:
+def load_as_mono(audio_path: Path, target_sr: int | None = 44100) -> tuple[np.ndarray, int]:
     """Load audio and return mono samples plus sample rate."""
     audio, sample_rate_hz = sf.read(audio_path, always_2d=True, dtype="float64")
     if audio.shape[1] == 1:
         mono_samples = audio[:, 0]
     else:
         mono_samples = audio.mean(axis=1)
-    if (sample_rate_hz != 44100):
-        mono_samples, sample_rate_hz = resample(mono_samples, sample_rate_hz, 44100)
+    if target_sr is not None and int(sample_rate_hz) != int(target_sr):
+        mono_samples, sample_rate_hz = resample(mono_samples, sample_rate_hz, target_sr)
     return mono_samples, int(sample_rate_hz)
 
 # ==========================================

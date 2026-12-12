@@ -183,7 +183,9 @@ class Spatializer:
             delays = np.stack([left[1], right[1]])
             if delay_cache is not None:
                 try:
-                    os.makedirs(os.path.dirname(delay_cache), exist_ok=True)
+                    cache_dir = os.path.dirname(os.path.abspath(delay_cache))
+                    if cache_dir:
+                        os.makedirs(cache_dir, exist_ok=True)
                     np.save(delay_cache, delays)
                 except OSError:
                     pass

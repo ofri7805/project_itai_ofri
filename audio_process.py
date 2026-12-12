@@ -137,7 +137,7 @@ def _audio_main(sofa_path, block_size, state_buffer, commands, events, device=No
                 break
             elif cmd == "audio":
                 path = Path(args[0])
-                samples, sr = load_as_mono(path)
+                samples, sr = load_as_mono(path, target_sr=fs)
                 if sr != fs:
                     samples, _ = resample(samples, sr, fs)
                 engine.set_audio(samples, path.stem)
@@ -277,7 +277,7 @@ def _render_main(sofa_path, source, path_dict, output_path, block_size, options,
         elif kind == "scene":
             samples = make_scene(value, fs)[0]
         else:
-            samples, sr = load_as_mono(Path(value))
+            samples, sr = load_as_mono(Path(value), target_sr=fs)
             if sr != fs:
                 samples, _ = resample(samples, sr, fs)
 

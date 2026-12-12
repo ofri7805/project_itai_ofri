@@ -115,11 +115,14 @@ class PlaybackEngine:
     # ----- control (called from the GUI thread) -----
 
     def set_audio(self, samples, name):
+        samples = np.asarray(samples, dtype=np.float64)
+        if len(samples) == 0:
+            samples = np.zeros(self.block_size, dtype=np.float64)
         remainder = len(samples) % self.block_size
         if remainder != 0:
             samples = np.pad(samples, (0, self.block_size - remainder))
         with self.lock:
-            self.audio = np.asarray(samples, dtype=np.float64)
+            self.audio = samples
             self.audio_name = name
             self.position = 0
 
@@ -140,8 +143,9 @@ class PlaybackEngine:
 
     def seek(self, fraction):
         with self.lock:
+            max_pos = max(0, len(self.audio) - self.block_size)
             pos = int(np.clip(fraction, 0.0, 1.0) * len(self.audio))
-            self.position = pos - pos % self.block_size
+            self.position = min(pos - pos % self.block_size, max_pos)
 
     def set_option(self, name, value):
         """Change a rendering option ('mode' / 'crossfade') between blocks."""
@@ -205,6 +209,8 @@ class PlaybackEngine:
             block_time = self.position / self.sample_rate
             if self.playing:
                 block = self.audio[self.position:self.position + L]
+                if len(block) < L:
+                    block = np.pad(block, (0, L - len(block)))
                 self.position += L
                 if self.position >= len(self.audio):
                     self.position = 0
