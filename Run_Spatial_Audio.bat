@@ -22,7 +22,7 @@ if "%PY_CMD%"=="" (
     echo [ERROR] Python 3 was not found on this computer.
     echo.
     echo For zero-install usage on Windows, use the Portable Release ZIP
-    echo ^(double-click SpatialAudioDemo.exe^) instead, or install Python 3.12+
+    echo ^(double-click SpatialAudioDemo.exe^) instead, or install Python 3.10+
     echo from https://www.python.org/downloads/
     echo.
     pause
