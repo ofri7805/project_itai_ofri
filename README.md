@@ -44,11 +44,11 @@ Requires **Python 3.10–3.14**.
 
 | Tab | Capabilities |
 |---|---|
-| **Position** | Interactive 3D sphere (`SphereView`) + synced Top (azimuth) & Side (elevation) dials, 5 animated camera views (keys `1`–`5`), live ConvexHull triangle & barycentric weight visualization |
-| **Path** | Spherical SLERP trajectories (`Circle`, `Vertical bounce`, `Spiral`, `Left↔Right`, `Front↔Back`), 30 Hz mouse gesture recording, keyframe editor, JSON save/load, background offline WAV render |
-| **Game** | Blind localization test (Metric 3): 5 hidden rounds across 3 difficulty tiers, non-linear accuracy score, automatic Front–Back confusion tagging, hidden L/R meters, CSV export |
-| **Audio** | Built-in demo songs (`input/`), synthesized **Helicopter** & **Mosquito** scenes (Doppler + air absorption + 1/r distance), broadband test signals (Pink Noise, Noise Bursts, Click Train), custom `.sofa` loader, live WAV recording |
-| **Settings** | Live A/B interpolation switcher (`Log-Mag + ITD`, `Barycentric`, `Nearest`), Anti-Click Raised-Cosine Crossfade toggle, Windows WASAPI low-latency output selector, angular slew-rate limiter |
+| **Position** | Interactive 3D sphere (`SphereView`) + synced Top (azimuth) & Side (elevation) dials, 5 animated camera views (keys `1`–`5`), live triangle & barycentric weight visualization |
+| **Path** | Smooth spherical trajectories (`Circle`, `Vertical bounce`, `Spiral`, `Left↔Right`, `Front↔Back`), 30 Hz mouse gesture recording, keyframe editor, JSON save/load, background offline WAV render |
+| **Game** | Blind localization test (Metric 3): 5 hidden rounds across 3 difficulty tiers, non-linear accuracy score, automatic Front–Back confusion tagging, hidden left/right level meters, CSV export |
+| **Audio** | Built-in demo songs (`input/`), synthesized **Helicopter** & **Mosquito** scenes (Doppler + air absorption + distance gain), broadband test signals (Pink Noise, Noise Bursts, Click Train), custom `.sofa` loader, live WAV recording |
+| **Settings** | Live A/B interpolation switcher (`Log-Mag + ITD`, `Barycentric`, `Nearest`), Anti-Click Raised-Cosine Crossfade toggle, low-latency Windows WASAPI output selector, angular speed limiter |
 
 ### Keyboard Shortcuts
 - **Left-drag** on 3D sphere / 2D dials: move sound source in real time
@@ -62,9 +62,9 @@ Requires **Python 3.10–3.14**.
 
 ## Architecture & Verification
 
-- **HRTF Dataset:** SADIE II Subject D2 (`D2_44K_16bit_256tap_FIR_SOFA.sofa` — 8,802 directions, 256-tap FIR at 44.1 kHz), triangulated into 17,600 spherical `ConvexHull` triangles with pre-computed inverse basis matrices (`spatial_parser.py`).
-- **Spatial DSP (`dsp_engine.py`):** Coherence-weighted Log-Magnitude + Minimum-Phase + per-ear fractional ITD interpolation, Overlap-Save FFT filtering (`L = 512`, `N = 1024`), and 512-sample Raised-Cosine Crossfade (`−55.2 dB` click suppression).
-- **Real-Time Multi-Process Audio (`audio_process.py`, `audio_engine.py`):** GIL-isolated child process, lock-free 28-float64 `RawArray` IPC (`0.48 µs`), Windows WASAPI `auto_convert` output (`31.1 ms` mean end-to-end latency, `1.82 ms` mean DSP block time, 0 dropouts).
+- **Head-Related Transfer Function (HRTF) Dataset:** SADIE II Subject D2 (`D2_44K_16bit_256tap_FIR_SOFA.sofa` — 8,802 directions, 256-tap FIR filters at 44.1 kHz), triangulated into 17,600 spherical triangles with pre-computed inverse basis matrices (`spatial_parser.py`).
+- **Spatial Audio Engine (`dsp_engine.py`):** Coherence-weighted Log-Magnitude + Minimum-Phase + per-ear arrival-delay (ITD) interpolation, Overlap-Save FFT filtering (`L = 512`, `N = 1024`), and 512-sample Raised-Cosine Crossfade (`−55.2 dB` click suppression).
+- **Real-Time Multi-Process Audio (`audio_process.py`, `audio_engine.py`):** Dedicated child audio process (keeps 3D graphics from stalling playback), lock-free 28-value shared memory bridge (`0.48 µs`), low-latency Windows WASAPI output (`31.1 ms` mean end-to-end latency, `1.82 ms` mean block time, 0 dropouts).
 - **Leave-One-Out Evaluation:** Run `python evaluate_interpolation.py` to reproduce the 4-fold random & whole-ring cross-validation table and `output/hrtf_interpolation_eval.png`.
 
 ---
