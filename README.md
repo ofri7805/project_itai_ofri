@@ -74,4 +74,4 @@ Requires **Python 3.10–3.14**.
 ```bash
 python packaging/build_windows_portable.py
 ```
-Generates `dist/SpatialAudioDemo/` and `dist/SpatialAudioDemo_Windows_Portable.zip`.
+Generates `packaging/dist/SpatialAudioDemo/` and `packaging/dist/SpatialAudioDemo_Windows_Portable.zip`.

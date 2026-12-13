@@ -1236,13 +1236,14 @@ class MainWindow(QMainWindow):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(page)
         return scroll
 
     def _build_game_tab(self):
         page = QWidget()
         lay = QVBoxLayout(page)
-        lay.setSpacing(10)
+        lay.setSpacing(6)
 
         play = QGroupBox("Where is the sound?")
         gl = QGridLayout(play)
@@ -1282,17 +1283,18 @@ class MainWindow(QMainWindow):
 
         last = QGroupBox("This game")
         ll = QVBoxLayout(last)
+        ll.setContentsMargins(10, 10, 10, 8)
         self.last_game_list = QListWidget()
-        self.last_game_list.setFixedHeight(112)
+        self.last_game_list.setFixedHeight(84)
         ll.addWidget(self.last_game_list)
         lay.addWidget(last)
 
         records = QGroupBox("High scores")
         rl = QGridLayout(records)
-        rl.setContentsMargins(10, 14, 10, 10)
+        rl.setContentsMargins(10, 10, 10, 8)
         self.best_label = QLabel("")
         self.records_list = QListWidget()
-        self.records_list.setFixedHeight(105)
+        self.records_list.setFixedHeight(62)
         export_btn = QPushButton("Export all results (CSV)…")
         export_btn.clicked.connect(self._export_results)
         reset_btn = QPushButton("Reset high scores…")
@@ -1309,6 +1311,7 @@ class MainWindow(QMainWindow):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setWidget(page)
         return scroll
 
