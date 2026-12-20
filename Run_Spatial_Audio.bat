@@ -7,56 +7,39 @@ echo   Spatial Audio Demonstration System (SIPL - Technion ECE)
 echo ============================================================
 echo.
 
+rem Use the first Python that really runs (the Microsoft Store placeholder does not)
 set "PY_CMD="
-where py >nul 2>&1
-if %errorlevel%==0 (
-    set "PY_CMD=py -3"
-) else (
-    where python >nul 2>&1
-    if %errorlevel%==0 (
-        set "PY_CMD=python"
-    )
-)
+call :try ".venv\Scripts\python.exe"
+call :try py -3
+call :try python
+call :try "%USERPROFILE%\anaconda3\python.exe"
+call :try "%USERPROFILE%\miniconda3\python.exe"
+call :try "%LOCALAPPDATA%\anaconda3\python.exe"
+call :try "%LOCALAPPDATA%\miniconda3\python.exe"
+call :try "%ProgramData%\anaconda3\python.exe"
+call :try "%ProgramData%\miniconda3\python.exe"
 
-if "%PY_CMD%"=="" (
-    echo [ERROR] Python 3 was not found on this computer.
+if not defined PY_CMD (
+    echo [ERROR] Python 3.10 or newer was not found on this computer.
     echo.
     echo For zero-install usage on Windows, use the Portable Release ZIP
-    echo ^(double-click SpatialAudioDemo.exe^) instead, or install Python 3.10+
+    echo ^(double-click SpatialAudioDemo.exe^) instead, or install Python
     echo from https://www.python.org/downloads/
     echo.
     pause
     exit /b 1
 )
 
-if not exist ".venv\Scripts\python.exe" (
-    echo [1/2] Creating isolated Python virtual environment ^(.venv^)...
-    %PY_CMD% -m venv .venv
-    if errorlevel 1 (
-        echo [ERROR] Failed to create virtual environment.
-        pause
-        exit /b 1
-    )
-)
-
-".venv\Scripts\python.exe" -c "import PyQt6, numpy, scipy, h5py, sounddevice, soundfile" >nul 2>&1
+%PY_CMD% run_spatial_audio.py
 if errorlevel 1 (
-    echo [2/2] Installing dependencies from requirements.txt ^(first run only^)...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip
-    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
-    if errorlevel 1 (
-        echo [ERROR] Dependency installation failed. Check internet connection.
-        pause
-        exit /b 1
-    )
-)
-
-echo Launching 3D Spatial Audio Interface...
-echo ^(Plug in stereo headphones for the binaural effect.^)
-echo.
-".venv\Scripts\pythonw.exe" spatial_gui.py
-if errorlevel 1 (
-    ".venv\Scripts\python.exe" spatial_gui.py
+    echo.
     pause
+    exit /b 1
 )
-endlocal
+exit /b 0
+
+:try
+if defined PY_CMD exit /b 0
+%* -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
+if not errorlevel 1 set "PY_CMD=%*"
+exit /b 0

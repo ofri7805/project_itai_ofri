@@ -27,6 +27,7 @@ You can drop any `.mp3`, `.wav`, `.flac`, or `.ogg` file into the `input/` folde
 Requires **Python 3.10–3.14**.
 
 - **Windows:** Double-click **`Run_Spatial_Audio.bat`** (automatically creates `.venv`, installs dependencies on first run, and launches the GUI).
+- **Spyder / Anaconda:** Open **`run_spatial_audio.py`** and press **F5**. It uses the same `.venv` and opens the GUI in its own process, so it does not clash with the packages Spyder uses.
 - **macOS / Linux:**
   ```bash
   chmod +x run_spatial_audio.sh
