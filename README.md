@@ -3,7 +3,7 @@
 Real-time 3D binaural spatial audio rendering system for stereo headphones, developed at **SIPL (Signal & Image Processing Lab)**, Viterbi Faculty of Electrical & Computer Engineering, Technion.
 
 - **Authors:** Itai Barzilai & Ofri Zahavi
-- **Supervisor:** Hadas Ophir
+- **Supervisor:** Hadas Ofir
 - **Project:** Project A (`P 10799-2-26`, Spring 2026)
 
 ---

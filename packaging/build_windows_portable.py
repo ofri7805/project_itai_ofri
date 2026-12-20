@@ -54,7 +54,7 @@ LAB_GUIDE_TEXT = """\
    - Keys 1-5: switch camera views | Enter: submit guess in Localization Game
 5. Drop custom .mp3/.wav/.flac/.ogg tracks into input\\; exports go to output\\.
 
-Authors: Itai Barzilai & Ofri Zahavi | Supervisor: Hadas Ophir
+Authors: Itai Barzilai & Ofri Zahavi | Supervisor: Hadas Ofir
 SIPL — Signal & Image Processing Lab, Viterbi ECE, Technion (P 10799-2-26)
 """
 
