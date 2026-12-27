@@ -715,8 +715,12 @@ class TopView(_PlaneView):
     """Azimuth dial seen from above: front is up, the listener's left is left."""
 
     def __init__(self, parent=None):
-        super().__init__("Top view — azimuth", parent)
+        super().__init__("Top view — azimuth (rings = elevation)", parent)
         self.path_angles = None
+        self.setToolTip(
+            "Top-down projection of the 3D unit sphere (fixed 1.2 m distance).\n"
+            "Outer rim = ear level (0°); dotted inner rings = ±30° and ±60° elevation."
+        )
 
     def set_path(self, az, el):
         self.path_angles = None if az is None else (np.asarray(az), np.asarray(el))
@@ -752,10 +756,15 @@ class TopView(_PlaneView):
         p.drawEllipse(QPointF(cx, cy), R, R)
         # Elevation rings: a source at elevation e is drawn at radius cos(e)
         p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setFont(QFont(self.font().family(), 7))
         for el in (30, 60):
             p.setPen(QPen(with_alpha(GRID, 0.8), 1, Qt.PenStyle.DotLine))
             r = R * np.cos(np.radians(el))
             p.drawEllipse(QPointF(cx, cy), r, r)
+            lbl_pt = self._to_screen(315, el, R)
+            p.setPen(with_alpha(MUTED, 0.85))
+            p.drawText(QRectF(lbl_pt.x() - 16, lbl_pt.y() - 8, 32, 14),
+                       Qt.AlignmentFlag.AlignCenter, f"±{el}°")
         p.setPen(QPen(GRID, 1.5))
         p.drawEllipse(QPointF(cx, cy), R, R)
 
@@ -1429,9 +1438,9 @@ class MainWindow(QMainWindow):
         for w in (*self.mode_radios.values(), self.crossfade_check):
             dl.addWidget(w)
         ab = hint_label(
-            "Time-domain HRIR mixing can cancel high frequencies between rings; log-magnitude "
-            "blends dB spectra and per-ear delays separately to avoid comb notches. Toggle "
-            "crossfading to audition click suppression live."
+            "A/B listening tip: play Pink noise at az 90°, el +7.5° (mid-gap between rings) "
+            "to hear Log-magnitude vs. time-domain HRIR mixing. For crossfade clicks, set "
+            "Max speed = 0 (instant jump) and click between Left (90°) and Right (270°)."
         )
         dl.addWidget(ab)
         lay.addWidget(dsp)

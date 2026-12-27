@@ -41,10 +41,11 @@ def make_test_signal(kind, sample_rate, seconds=10.0):
         gate = np.tile(gate_one, n // period + 1)[:n]
         return 0.5 * pink * gate
     if kind == "Click train":
-        # 4 short noise clicks per second
+        # 4 gentle Hann-windowed broadband clicks per second (comfortable in headphones)
         signal = np.zeros(n)
-        click = white[:int(0.002 * sample_rate)]
-        click = 0.8 * click / np.max(np.abs(click))
+        click_len = int(0.0025 * sample_rate)
+        click = white[:click_len] * np.hanning(click_len)
+        click = 0.35 * click / max(np.max(np.abs(click)), 1e-12)
         for start in range(0, n - len(click), int(0.25 * sample_rate)):
             signal[start:start + len(click)] = click
         return np.clip(signal, -1, 1)
