@@ -32,12 +32,15 @@ LAB_GUIDE_TEXT = """\
    (אם Windows SmartScreen מציג התראה על קובץ לא חתום:
     לחצו על "מידע נוסף / More info" ואז "הפעל בכל זאת / Run anyway".)
 4. בחלון שנפתח:
-   - לחצו Play (או רווח) וגררו את מקור הקול על הכדור התלת-ממדי.
-   - לשונית Audio: החלפת שירים, הפעלת סצנות מסוק/יתוש, אותות בדיקה או טעינת קובץ SOFA אחר.
+   - לחצו Play (או רווח) וגררו את מקור הקול על הכדור התלת-ממדי (במבט העל הטבעות ±30° / ±60° מציינות זווית הגבהה).
+   - לשונית Audio: החלפת שירי הדגמה ודיבור (French Numbers (Speech).mp3), סצנות מסוק/יתוש, אותות בדיקה או טעינת קובץ SOFA אחר.
    - לשונית Path: מסלולי תנועה אוטומטיים (Circle, Spiral וכו'), הקלטת מחווה וייצוא WAV.
    - לשונית Settings: השוואת A/B חיה בין Log-Mag+ITD, Barycentric ו-Nearest, וכיבוי/הדלקת Crossfade.
+     טיפ האזנה להבדל מובהק:
+     * השוואת שיטות: בחרו Pink noise בלשונית Audio, קבעו az 90° ו-el +7.5° (אמצע הפער בין הטבעות), והחליפו בין Log-Mag+ITD ל-Barycentric.
+     * השוואת Crossfade: קבעו Max speed = 0 ב-Settings, כבו Crossfade ולחצו לסירוגין Left / Right בלשונית Position.
    - לשונית Game: משחק האיכון העיוור (מדד 3) וייצוא תוצאות ל-CSV.
-5. הוספת שירים אישיים: העתיקו כל קובץ MP3 / WAV / FLAC / OGG לתיקייה input\\
+5. הוספת קבצי אודיו אישיים: העתיקו כל קובץ MP3 / WAV / FLAC / OGG לתיקייה input\\
    (או פתחו ישירות מתוך לשונית Audio). הקלטות וייצוא נשמרים בתיקייה output\\.
 
 ------------------------------------------------------------------------
@@ -48,11 +51,12 @@ LAB_GUIDE_TEXT = """\
 3. Double-click:  SpatialAudioDemo.exe
    (If Windows SmartScreen appears, click "More info" -> "Run anyway".)
 4. Controls:
-   - Left-drag on 3D sphere or 2D Top/Side dials: move sound source live
+   - Left-drag on 3D sphere or 2D Top/Side dials: move sound source live (Top view rings mark ±30° / ±60° elevation)
    - Right-drag / scroll on 3D sphere: orbit camera and zoom
    - Arrow keys (+ Shift for 1 deg steps) | Space: Play/Pause | Home: Reset to front
    - Keys 1-5: switch camera views | Enter: submit guess in Localization Game
-5. Drop custom .mp3/.wav/.flac/.ogg tracks into input\\; exports go to output\\.
+   - Tip to hear DSP A/B differences: play Pink noise at az 90°, el +7.5° for Log-Mag+ITD vs. Barycentric; set Max speed = 0 and click Left/Right for Crossfade ON vs. OFF.
+5. Demo music & speech tracks (including French Numbers (Speech).mp3) are bundled in input\\; drop custom .mp3/.wav/.flac/.ogg tracks there too. Exports go to output\\.
 
 Authors: Itai Barzilai & Ofri Zahavi | Supervisor: Hadas Ofir
 SIPL — Signal & Image Processing Lab, Viterbi ECE, Technion (P 10799-2-26)

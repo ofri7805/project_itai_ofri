@@ -795,7 +795,7 @@ class TopView(_PlaneView):
         p.drawText(QRectF(cx - hr - 22, cy - 8, 14, 16), Qt.AlignmentFlag.AlignCenter, "L")
         p.drawText(QRectF(cx + hr + 8, cy - 8, 14, 16), Qt.AlignmentFlag.AlignCenter, "R")
 
-        if self.path_angles is not None:
+        if self.path_angles is not None and not self.guess_mode:
             p.setPen(QPen(with_alpha(PATH, 0.9), 2))
             p.drawPolyline(QPolygonF([self._to_screen(a, e) for a, e in zip(*self.path_angles)]))
 
@@ -1438,9 +1438,8 @@ class MainWindow(QMainWindow):
         for w in (*self.mode_radios.values(), self.crossfade_check):
             dl.addWidget(w)
         ab = hint_label(
-            "A/B listening tip: play Pink noise at az 90°, el +7.5° (mid-gap between rings) "
-            "to hear Log-magnitude vs. time-domain HRIR mixing. For crossfade clicks, set "
-            "Max speed = 0 (instant jump) and click between Left (90°) and Right (270°)."
+            "A/B tip: Pink noise at az 90°, el +7.5° compares Log-Mag vs. time-domain mixing; "
+            "Max speed = 0 + Left/Right jump tests crossfade clicks."
         )
         dl.addWidget(ab)
         lay.addWidget(dsp)

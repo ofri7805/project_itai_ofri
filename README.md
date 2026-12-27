@@ -45,11 +45,11 @@ Requires **Python 3.10–3.14**.
 
 | Tab | Capabilities |
 |---|---|
-| **Position** | Interactive 3D sphere (`SphereView`) + synced Top (azimuth) & Side (elevation) dials, 5 animated camera views (keys `1`–`5`), live triangle & barycentric weight visualization |
+| **Position** | Interactive 3D sphere (`SphereView`) + synced Top (orthographic azimuth with `±30°`/`±60°` elevation rings) & Side (elevation) dials, 5 animated camera views (keys `1`–`5`), live triangle & barycentric weight visualization |
 | **Path** | Smooth spherical trajectories (`Circle`, `Vertical bounce`, `Spiral`, `Left↔Right`, `Front↔Back`), 30 Hz mouse gesture recording, keyframe editor, JSON save/load, background offline WAV render |
 | **Game** | Blind localization test (Metric 3): 5 hidden rounds across 3 difficulty tiers, non-linear accuracy score, automatic Front–Back confusion tagging, hidden left/right level meters, CSV export |
-| **Audio** | Built-in demo songs (`input/`), synthesized **Helicopter** & **Mosquito** scenes (Doppler + air absorption + distance gain), broadband test signals (Pink Noise, Noise Bursts, Click Train), custom `.sofa` loader, live WAV recording |
-| **Settings** | Live A/B interpolation switcher (`Log-Mag + ITD`, `Barycentric`, `Nearest`), Anti-Click Raised-Cosine Crossfade toggle, low-latency Windows WASAPI output selector, angular speed limiter |
+| **Audio** | Built-in demo music & speech tracks (`input/`, including `French Numbers (Speech).mp3`), synthesized **Helicopter** & **Mosquito** scenes (Doppler + air absorption + distance gain), broadband test signals (Pink Noise, Noise Bursts, softened Click Train), custom `.sofa` loader, live WAV recording |
+| **Settings** | Live A/B interpolation switcher (`Log-Mag + ITD`, `Barycentric`, `Nearest`), Anti-Click Raised-Cosine Crossfade toggle (with built-in A/B listening recipe), low-latency Windows WASAPI output selector, angular speed limiter |
 
 ### Keyboard Shortcuts
 - **Left-drag** on 3D sphere / 2D dials: move sound source in real time
